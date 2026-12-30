@@ -1,0 +1,3 @@
+The first stage (initramfs/) keeps the phone's own firmware, copied from /lib/firmware
+on the Linux partition, at /vendor/firmware. No Apple file is in this repository or
+its releases.

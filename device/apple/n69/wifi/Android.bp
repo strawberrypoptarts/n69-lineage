@@ -1,0 +1,23 @@
+package { default_applicable_licenses: ["Android-Apache-2.0"] }
+
+// Linked into libwifi-hal through the BOARD_WLAN_DEVICE := n69 mapping
+// (patches/frameworks/opt/net/wifi).
+cc_library_static {
+    name: "libwifi-hal-n69",
+    proprietary: true,
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    srcs: ["wifi_hal.cpp"],
+    header_libs: ["libhardware_legacy_headers"],
+    shared_libs: ["liblog"],
+}
+
+// Linked into wpa_supplicant (BOARD_WPA_SUPPLICANT_PRIVATE_LIB)
+cc_library_static {
+    name: "lib_driver_cmd_n69",
+    proprietary: true,
+    // wpa_supplicant is built with CFI and calls into this: without it, the first call aborts
+    sanitize: { cfi: true },
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    srcs: ["driver_cmd.c"],
+    shared_libs: ["libnl", "liblog"],
+}

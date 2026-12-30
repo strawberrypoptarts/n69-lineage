@@ -1,0 +1,8 @@
+service vendor.light-n69 /vendor/bin/hw/android.hardware.light-service.n69
+    class hal
+    user system
+    group system
+
+on boot
+    chown system system /sys/class/backlight/20e200080.backlight/brightness
+    chown system system /sys/class/backlight/20e200080.backlight/bl_power

@@ -1,0 +1,22 @@
+diff --git a/libwifi_hal/Android.bp b/libwifi_hal/Android.bp
+index 1af3df0..79169c3 100644
+--- a/libwifi_hal/Android.bp
++++ b/libwifi_hal/Android.bp
+@@ -64,6 +64,7 @@ soong_config_string_variable {
+         "slsi",
+         "wlan0",
+         "unisoc",
++        "n69",
+     ],
+ }
+ 
+@@ -187,6 +188,9 @@ wifi_cc_defaults {
+             unisoc: {
+                 whole_static_libs: ["libwifi-hal-uni"],
+             },
++            n69: {
++                whole_static_libs: ["libwifi-hal-n69"],
++            },
+             conditions_default: {
+                 whole_static_libs: ["libwifi-hal-fallback"],
+             },

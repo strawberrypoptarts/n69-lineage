@@ -1,0 +1,40 @@
+# Stage 1: the kernel and the first-stage initramfs. About the size of any kernel build;
+# proves that Rust and the Rust binder driver build for 64-bit ARM (apple-16k, 16 KB pages)
+# and that the first stage gets a shell-like chroot up in QEMU.
+name: 1 Kernel
+on:
+  workflow_dispatch:
+permissions:
+  contents: write   # publishes the stage
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      LLVM: -18
+    steps:
+      - uses: actions/checkout@v4
+      - run: grep -v "^#" versions.env >> "$GITHUB_ENV"
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang-18 lld-18 llvm-18 libclang-18-dev \
+            bc flex bison libssl-dev libelf-dev make cpio gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross qemu-system-arm e2fsprogs
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c rust-src -c rustfmt
+          rustup default "$RUST_VERSION"
+          cargo install --locked bindgen-cli --version "$BINDGEN_VERSION"
+      - run: bash kernel/build.sh "$RUNNER_TEMP/kernel"
+      - run: bash initramfs/build.sh "$RUNNER_TEMP/kernel"
+      - name: Start it in an emulator
+        run: |
+          make -C "$RUNNER_TEMP/kernel/linux" ARCH=arm64 LLVM="$LLVM" headers_install INSTALL_HDR_PATH="$RUNNER_TEMP/uapi" >/dev/null
+          UAPI="$RUNNER_TEMP/uapi/include" LOG="$RUNNER_TEMP/kernel/qemu.log" \
+            bash initramfs/test.sh "$RUNNER_TEMP/kernel/Image.gz" "$RUNNER_TEMP/kernel/initramfs.cpio"
+      - if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/kernel"; files=()
+          for f in Image.gz n69.dtb config.txt initramfs.cpio qemu.log; do [[ ! -f $f ]] || files+=("$PWD/$f"); done
+          (( ${#files[@]} )) || exit 0
+          cd "$GITHUB_WORKSPACE" && bash scripts/publish-stage.sh stage-kernel "${files[@]}"

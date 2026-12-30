@@ -1,0 +1,12 @@
+n69-lineage, Copyright 2026 the n69-lineage authors
+
+Licensed under the Apache License 2.0 (LICENSE), except:
+- kernel/patches/: GPL-2.0, as the Linux files they change; new files say so themselves
+- patches/: the licence of the Android project each one changes
+- a file that names another licence in its first lines
+
+Parts (first stage, HAL sources, scripts and workflows) are adapted from
+vgs499p/n41-lineage, Copyright 2026 the n41-lineage authors, Apache-2.0.
+
+Independent of Apple, Google, LineageOS and Orchard Linux, whose names belong
+to their owners. No Apple file is in this repository or its releases.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LineageOS 22.2 for the iPhone SE (TSMC A9, S8003), board n69 -->
+<manifest>
+  <!-- WebViews for other processors: only the 64-bit ARM one is used -->
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_arm" />
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86" />
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86_64" />
+
+  <!-- Mainline bring-up helpers, not in the default LineageOS 22.2 manifest -->
+  <project path="device/mainline/common" name="LineageOS/android_device_mainline_common"
+           revision="lineage-22.2" />
+  <project path="hardware/mainline" name="LineageOS/android_hardware_mainline"
+           revision="lineage-22.2" />
+  <project path="external/linux-firmware-mainline" name="LineageOS/android_external_linux-firmware-mainline"
+           revision="lineage-22.2" />
+</manifest>
