@@ -4,7 +4,7 @@
 # come from device/mainline/common (inherited in lineage_n69.mk).
 
 # First goal: LineageOS's home screen on the panel, with touch and adb.
-PRODUCT_SHIPPING_API_LEVEL := 31
+PRODUCT_SHIPPING_API_LEVEL := 33
 PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 PRODUCT_CHARACTERISTICS := default
 PRODUCT_AAPT_CONFIG := normal
