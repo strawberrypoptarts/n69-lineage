@@ -7,7 +7,7 @@ cc_library_static {
     proprietary: true,
     cflags: ["-Wall", "-Wextra", "-Werror"],
     srcs: ["wifi_hal.cpp"],
-    header_libs: ["libhardware_legacy_headers"],
+    header_libs: ["wifi_legacy_headers"],
     shared_libs: ["liblog"],
 }
 
