@@ -21,7 +21,9 @@ image_of "$w/d" "$w/p1" 64M
 { head -c 440 /dev/zero; printf '\000\061\064\116\000\000'
   printf '\000\000\000\000\203\000\000\000\000\010\000\000\000\000\002\000'; head -c 48 /dev/zero
   printf '\125\252'; head -c $((2047 * 512)) /dev/zero; cat "$w/p1"; } > "$w/disk.img"
-timeout 150 qemu-system-aarch64 -M virt -cpu cortex-a57 -smp 2 -m 1024 -nographic -nic none -no-reboot \
+# -cpu max: cortex-a57 in QEMU does not advertise the 16 KB granule (TGran16=0), and a
+# CONFIG_ARM64_16K_PAGES kernel halts in its first instructions without a word.
+timeout 150 qemu-system-aarch64 -M virt -cpu max -smp 2 -m 1024 -nographic -nic none -no-reboot \
   -kernel "$image" -initrd "$initramfs" \
   -drive "file=$w/disk.img,format=raw,if=none,id=d" -device virtio-blk-device,drive=d \
   -append "console=ttyAMA0 loglevel=7 printk.devkmsg=on panic=1 root=PARTUUID=4e343100-01 n69.dir=/android" > "$w/log" 2>&1 || true
