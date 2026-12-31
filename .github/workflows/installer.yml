@@ -1,0 +1,68 @@
+# The installer for testers: tuxidroid.py (Android beside Orchard Linux) and the Orchard
+# install image (tools/make-image.py). Unit tests run on every change; the image job runs
+# when dispatched, once stage-kernel and stage-images exist, and publishes installer-n69.
+name: Installer
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - tuxidroid.py
+      - devices/**
+      - installer/**
+      - image/**
+      - tools/**
+      - tests/**
+      - .github/workflows/installer.yml
+permissions:
+  contents: write
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zstd e2fsprogs cpio
+      - name: Port and device installer tests
+        run: python3 -m unittest tests/test_installer.py -v
+      - name: Finish hook tests with Orchard's boot-entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R OrchardLinux/orchard -p install-tools.tar.gz
+          mkdir orb
+          entry=$(tar -tzf install-tools.tar.gz | grep 'boot-entries$' | head -1)
+          tar -xzf install-tools.tar.gz -C orb "$entry"
+          ORCHARD_BOOT_ENTRIES="$PWD/orb/$entry" python3 -m unittest tests/test_finish.py -v
+  image:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends zstd e2fsprogs dosfstools qemu-user-static
+      - name: Orchard's install tools and the apple-16k platform layer (busybox, DTBs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R OrchardLinux/orchard -p install-tools.tar.gz -p platform-apple-16k.tar.gz
+      - name: Fetch the port's builds (stage-kernel and stage-images releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tuxidroid.py fetch n69 --output in
+      - name: Make the installer image
+        run: |
+          python3 tools/make-image.py n69 in out --layer platform-apple-16k.tar.gz \
+            --url "https://github.com/${{ github.repository }}/releases/download/installer-n69"
+          cat out/release.toml out/index.toml
+      - name: Install it in a chroot of the image under qemu-user (aarch64)
+        run: sudo bash -x tests/image-test.sh out install-tools.tar.gz
+      - name: Publish installer-n69
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view installer-n69 >/dev/null 2>&1 ||
+            gh release create installer-n69 --prerelease --title "Android installer image for the n69" \
+              --notes "Orchard install image (aarch64). With Orchard's tool: orchard install https://github.com/${{ github.repository }}/releases/download/installer-n69/release.toml --device n69"
+          gh release upload installer-n69 --clobber out/root.blocks.zst out/root.map.json out/release.toml out/index.toml

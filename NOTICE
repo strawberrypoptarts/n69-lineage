@@ -6,7 +6,9 @@ Licensed under the Apache License 2.0 (LICENSE), except:
 - a file that names another licence in its first lines
 
 Parts (first stage, HAL sources, scripts and workflows) are adapted from
-vgs499p/n41-lineage, Copyright 2026 the n41-lineage authors, Apache-2.0.
+vgs499p/n41-lineage, Copyright 2026 the n41-lineage authors, Apache-2.0,
+including the tuxidroid installer (tuxidroid.py, installer/, tools/, image/,
+tests/).
 
 Independent of Apple, Google, LineageOS and Orchard Linux, whose names belong
 to their owners. No Apple file is in this repository or its releases.

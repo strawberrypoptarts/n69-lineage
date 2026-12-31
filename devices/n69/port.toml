@@ -1,0 +1,50 @@
+# One file describes a port. The same layout as the n41 port's devices/n41/port.toml.
+schema = 1
+board = "n69"                       # as Orchard's tool names it
+name = "iPhone SE (TSMC)"
+status = "experimental"             # started | experimental | daily
+maintainers = ["vgs499p"]
+system = "LineageOS"
+version = "22.2"
+android = "15"
+
+# Where the builds are: releases of the public repository with the port's source.
+[builds]
+repo = "vgs499p/n69-lineage"
+kernel = "stage-kernel"             # Image.gz, n69.dtb, initramfs.cpio
+images = "stage-images"             # system.img.zst, vendor.img.zst
+
+[boot]
+kernel = "Image.gz"
+dtb = "n69.dtb"
+tree = "s8003-n69.dtb"              # what Orchard calls the device tree (devices/n69/device.toml there)
+initramfs = "initramfs.cpio"
+architecture = "aa64"               # the BLS name Orchard's boot-entries writes for an arm64 kernel
+compatible = "apple,n69"            # /proc/device-tree/compatible of the S8003 board
+# Files Orchard's installer has to have put on the Linux root: AOP firmware (sensors, buttons)
+# and the touch controller's. Wi-Fi/Bluetooth firmware in lib/firmware/brcm is used when present.
+needs = [
+    "lib/firmware/apple/aop-s8000.bin",
+    "lib/firmware/apple/aop-s8000-ext.bin",
+    "lib/firmware/apple/n69-fwstart.z2fw",
+]
+free_mib = 4300                     # 3 GiB of images and 1 GiB for Android's data, with slack
+options = "n69.dir=/android firmware_class.path=/vendor/firmware androidboot.hardware=n69 androidboot.selinux=permissive androidboot.usbcontroller=20c100000.usbdev log_buf_len=4M androidboot.boot_devices=none androidboot.verifiedbootstate=orange"
+
+# What was seen in Android on the device: working | partly | untested | missing | none.
+# Nobody has booted this port on a phone yet: everything not built is "untested".
+[features]
+display = "untested"
+touch = "untested"
+gpu = "missing"         # no PowerVR driver in Android yet; the display is drawn by SwiftShader (software)
+buttons = "untested"
+backlight = "untested"
+wifi = "untested"
+bluetooth = "untested"
+speaker = "untested"
+microphone = "missing"  # not wired in the audio HAL (earpiece and CS42L71 mics)
+cellular = "missing"    # no modem loader or RIL yet
+sensors = "untested"
+camera = "missing"      # no camera HAL yet
+battery = "untested"
+sleep = "missing"       # no suspend integration yet

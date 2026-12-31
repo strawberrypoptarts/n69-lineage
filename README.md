@@ -18,7 +18,9 @@ the Linux partition, the kernel and first stage built in their own workflow, and
 | `device/apple/n69/` | the phone: board/product makefiles, init/fstab/ueventd, `wifi/` (BCM43452, brcmfmac), `bluetooth/` (BCM4345, hci0), `audio/` (CS35L19 loudspeaker, HIDL audio 7.1), `sensors/` (AOP accel/gyro via IIO), `light/` (DWI backlight) |
 | `patches/` | `frameworks/opt/net/wifi`: a `n69` vendor HAL slot in `libwifi-hal` |
 | `local_manifests/` | `device/mainline/common`, `hardware/mainline`, `external/linux-firmware-mainline` |
-| `.github/workflows/` | `1 Kernel`, `3 Android` (relay build like the r5q CI), `Probe runner capacity` |
+| `.github/workflows/` | `1 Kernel`, `3 Android` (relay build like the r5q CI), `Installer`, `Probe runner capacity` |
+| `tuxidroid.py`, `devices/n69/port.toml`, `installer/` | host CLI and device-side installer for testers (`install n69`, `start n69`) |
+| `tools/make-image.py`, `image/`, `tests/` | Orchard install image for arm64 (aarch64) and the installer tests |
 
 ## Bring-up choices
 
@@ -28,6 +30,38 @@ the Linux partition, the kernel and first stage built in their own workflow, and
 - **Sound**: speaker only, card `iPhone Speaker` (CS35L19). Microphones/earpiece not wired.
 - **Modem/RIL, camera, video decode**: not included yet.
 - **SELinux**: permissive (`androidboot.selinux=permissive`), adb asks nothing.
+
+## Test it on a phone (installer)
+
+Once `stage-kernel` and `stage-images` exist, a tester needs the iPhone SE (S8003, n69) running
+an installed [Orchard Linux](https://orchardlinux.org/) (e.g. Omarchy A), connected to the
+computer with Orchard's tool installed, and Python 3.11+ on the computer:
+
+```sh
+./tuxidroid.py install n69     # fetch the releases, copy them over, run installer/install.sh on the phone
+# restart the phone into iOS, then:
+./tuxidroid.py start n69       # orchard launch --entry tuxidroid-<root>-22.2
+```
+
+- `tuxidroid.py fetch n69 [--output DIR]` only makes the image folder (downloads + checksums);
+  `install` does that too if needed. `install` copies files with `orchard push` and runs
+  `installer/install.sh` as root on the phone (through `sudo -n` / `doas -n`, or tells you the
+  one command to type in `orchard shell`).
+- `installer/install.sh` adds `/android/system.img`, `/android/vendor.img` and the boot entry
+  `tuxidroid-<root>-22.2` (kernel, DTB, and the first stage with the phone's own AOP, touch and
+  Wi-Fi/Bluetooth firmware packed into the initrd), leaving iOS, Linux and the default entry
+  alone. Running it again with newer images replaces Android's images and keeps `/android/data`.
+  Refuses a phone that is not an n69, a Linux Orchard did not install, damaged files, or missing
+  firmware.
+- **Orchard install image (aarch64):** the `Installer` workflow (dispatched after the two build
+  releases exist) fetches the builds, runs `tools/make-image.py` with Orchard's apple-16k
+  platform layer, tests the result in a chroot under qemu-user (`tests/image-test.sh`), and
+  publishes `root.blocks.zst`, `root.map.json`, `release.toml` and `index.toml` as the
+  `installer-n69` prerelease. With Orchard's tool that is
+  `orchard install https://github.com/vgs499p/n69-lineage/releases/download/installer-n69/release.toml --device n69`.
+- Tests: `python3 -m unittest tests/test_installer.py` (port file, device-side installer,
+  firmware packing), and `tests/test_finish.py` with `ORCHARD_BOOT_ENTRIES` pointing at Orchard's
+  `boot-entries`.
 
 ## How it starts
 
