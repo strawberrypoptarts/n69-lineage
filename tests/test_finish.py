@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent.parent
 SCRIPT = os.environ.get('ORCHARD_BOOT_ENTRIES')
 SHELL = os.environ.get('FINISH_SHELL', 'sh').split()
 UUID, OLD, IOS = '1a2b3c4d-0000-4000-8000-000000000001', '99999999-0000-4000-8000-000000000002', 'AAAAAAAA-0000-4000-8000-000000000003'
+ADB_KEY = 'AAAAC3NzaC1lZDI1NTE5AAAAITestKeyOnly tomato@Tomatos-MacBook-Neo'
 
 
 class Finish(unittest.TestCase):
@@ -44,19 +45,21 @@ class Finish(unittest.TestCase):
                 t.addfile(info, io.BytesIO(content))
         return data.getvalue()
 
-    def finish(self, indent=None, **change):
+    def finish(self, indent=None, key=True, **change):
         r = self.root
         (r / 'run/orchard/firmware.tar.gz').write_bytes(self.firmware)
         plan = {'image': {'bytes': 5, 'map': {'format': 1, 'ranges': [[0, 5], [9, 1]]}},
                 'root': {'partuuid': UUID}, 'boot': {'partuuid': IOS}, 'present': [IOS], 'account': None,
-                'layer': {'path': '/run/orchard/layer.tar.gz'},
+                'finish': 'own', 'layer': {'path': '/run/orchard/layer.tar.gz'},
                 'firmware': {'path': '/run/orchard/firmware.tar.gz', 'bytes': len(self.firmware),
                              'sha256': hashlib.sha256(self.firmware).hexdigest()},
-                'entry': {'id': 'android', 'title': 'Android \"12L\"', 'options': 'n69.dir=/android a=1', 'devicetree': 's8003-n69.dtb'}}
-        for key, value in change.items():
-            plan[key] = {**plan[key], **value}
+                'entry': {'id': 'android', 'title': 'Android "12L"', 'options': 'n69.dir=/android a=1', 'devicetree': 's8003-n69.dtb'}}
+        if key:
+            plan['usb_debugging'] = {'key': ADB_KEY}
+        for k, value in change.items():
+            plan[k] = {**plan[k], **value}
         (r / 'run/orchard/plan.json').write_text(json.dumps(plan, indent=indent))
-        done = subprocess.run([*SHELL, str(HERE / 'image/finish.sh'), 'install_device.py', 'finish', str(r / 'run/orchard/plan.json')],
+        done = subprocess.run([*SHELL, str(HERE / 'image/finish.sh'), str(r / 'run/orchard/plan.json')],
                               env={**os.environ, 'ROOT': str(r)}, capture_output=True, text=True)
         self.log = done.stderr
         return done.returncode, [json.loads(line) for line in done.stdout.splitlines()]
@@ -78,9 +81,20 @@ class Finish(unittest.TestCase):
         self.assertIn('default android-1a2b3c4d-*', (r / 'boot/loader/loader.conf').read_text())
         cal, wifi = r / 'usr/lib/firmware/apple/cal.bin', r / 'usr/lib/firmware/brcm/wifi.bin'
         self.assertEqual((cal.read_bytes(), cal.stat().st_mode & 0o777, wifi.stat().st_mode & 0o777), (b'secret', 0o600, 0o644))
+        # The computer's adb key, where Android keeps the keys it trusts (its /data is /android/data)
+        key = r / 'android/data/misc/adb/adb_keys'
+        self.assertEqual((key.read_text(), key.stat().st_mode & 0o777), (ADB_KEY + '\n', 0o600))
         # The replaced system's files go; those of a partition that stays do not
         self.assertFalse((r / 'boot/loader/entries/old.conf').exists() or (r / 'boot/old').exists())
         self.assertTrue((r / 'boot/loader/entries/ios.conf').exists() and (r / 'boot/ios/linux').exists())
+
+    @unittest.skipUnless(SCRIPT, 'ORCHARD_BOOT_ENTRIES is not set')
+    def test_without_usb_debugging_in_the_plan_no_key_is_written(self):
+        r = self.root
+        shutil.copy(SCRIPT, r / 'run/orchard/boot-entries')
+        code, events = self.finish(key=False)
+        self.assertEqual(code, 0, (events, self.log))
+        self.assertFalse((r / 'android/data/misc/adb/adb_keys').exists())
 
     def refused(self, code, **change):
         status, events = self.finish(**change)

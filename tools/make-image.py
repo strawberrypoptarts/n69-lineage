@@ -74,7 +74,8 @@ def busybox_of(layer):
 def tree(p, folder, stage, busybox):
     """The files of the partition. /boot, /proc and the others are only places to mount on."""
     boot = p['boot']
-    for d in ('android/data', 'boot', 'dev', 'proc', 'run', 'sys', 'etc/orchard', 'usr/bin', 'usr/lib/firmware'):
+    for d in ('android/data', 'boot', 'dev', 'proc', 'run', 'sys', 'etc/orchard', 'usr/bin', 'usr/lib/firmware',
+              'usr/lib/orchard'):
         (stage / d).mkdir(parents=True)
     for link in ('bin', 'sbin', 'lib'):
         (stage / link).symlink_to('usr/lib' if link == 'lib' else 'usr/bin')
@@ -88,10 +89,13 @@ def tree(p, folder, stage, busybox):
     (stage / 'usr/bin/busybox').write_bytes(busybox)
     for a in APPLETS:
         (stage / 'usr/bin' / a).symlink_to('busybox')
-    shutil.copy(HERE / 'image/finish.sh', stage / 'usr/bin/python3')
+    # A system that finishes itself (release base = "none"): Orchard's install system runs
+    # /usr/lib/orchard/finish PLAN inside the new root (docs/install-protocol.md).
+    shutil.copy(HERE / 'image/finish.sh', stage / 'usr/lib/orchard/finish')
     shutil.copy(HERE / 'image/init.sh', stage / 'usr/bin/init')
-    for f in ('busybox', 'python3', 'init'):
+    for f in ('busybox', 'init'):
         (stage / 'usr/bin' / f).chmod(0o755)
+    (stage / 'usr/lib/orchard/finish').chmod(0o755)
     (stage / 'etc/os-release').write_text(f'ID=android\nNAME="Android"\nVERSION_ID={p["android"]}\nPRETTY_NAME="{title(p)}"\n')
     (stage / 'etc/orchard/release.json').write_text(json.dumps({'distro': 'android', 'version': p['version'], 'board': p['board']}) + '\n')
     (stage / 'usr/lib/firmware/README').write_text('The installer puts Apple\'s firmware here, from their own download.\n')

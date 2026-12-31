@@ -1,14 +1,19 @@
 #!/usr/bin/busybox sh
 # The last step of an install, on the device. Orchard's install system writes our disk image,
-# mounts it and runs `python3 /run/orchard/install_device.py finish PLAN` inside it. That is for a
-# Linux; Android has no Python, no account and brings its own kernel, so this file is what the
-# image calls python3. It speaks the same events on stdout (orchard's docs/install-protocol.md):
-# Apple's firmware in, old boot entries out, our boot entry written by Orchard's boot-entries.
+# mounts it and runs, inside it (orchard's docs/install-protocol.md, "A system that finishes
+# itself"):
+#
+#   /usr/lib/orchard/finish /run/orchard/plan.json
+#
+# Android has no Linux account and brings its own kernel; this program does what Orchard's
+# install_device.py does for a Linux: Apple's firmware into /usr/lib/firmware, the computer's adb
+# key where Android keeps it, old boot entries out, our boot entry written by Orchard's
+# boot-entries from /run/orchard/boot-entries. Events go to stdout, one JSON line each.
 set -eu
 [ -n "${ROOT:-}" ] || export PATH=/usr/bin
 R=${ROOT:-}                             # only for tests
-[ "${2:-}" = finish ] && [ -r "${3:-}" ] || { echo "Android has no Python." >&2; exit 127; }
-plan=$3
+plan=${1:?usage: finish PLAN}
+[ -r "$plan" ] || { echo "no plan: $plan" >&2; exit 2; }
 die() { trap - EXIT; printf '{"event": "error", "code": "%s", "detail": "%s"}\n' "$1" "$2"; exit 1; }
 done_step() { printf '{"event": "step", "step": "%s", "state": "done"%s}\n' "$1" "${2:-}"; }
 trap '[ $? = 0 ] || printf "{\"event\": \"error\", \"code\": \"unexpected\", \"detail\": \"see finish.log\"}\n"' EXIT
@@ -80,6 +85,17 @@ if [ -n "$bundle" ] && [ "$bundle" != null ]; then
     cp -Rp "$work/lib/firmware/." "$R/usr/lib/firmware/"
     rm -f "$bundle"
     done_step firmware
+fi
+
+# USB debugging allowed by the person: this computer's adb public key, where Android keeps the
+# keys it trusts (its /data is /android/data on the root partition).
+key=$(get usb_debugging.key)
+if [ -n "$key" ]; then
+    adbdir=$R/android/data/misc/adb
+    mkdir -p "$adbdir"
+    printf '%s\n' "$key" > "$adbdir/adb_keys"
+    chmod 0600 "$adbdir/adb_keys"
+    [ -n "$R" ] || chown 0:0 "$adbdir" "$adbdir/adb_keys"
 fi
 
 # Entries of roots that are no longer on the disk
