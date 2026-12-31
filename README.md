@@ -58,7 +58,12 @@ computer with Orchard's tool installed, and Python 3.11+ on the computer:
   platform layer, tests the result in a chroot under qemu-user (`tests/image-test.sh`), and
   publishes `root.blocks.zst`, `root.map.json`, `release.toml` and `index.toml` as the
   `installer-n69` prerelease. With Orchard's tool that is
-  `orchard install https://github.com/vgs499p/n69-lineage/releases/download/installer-n69/release.toml --device n69`.
+  `orchard install https://github.com/vgs499p/n69-lineage/releases/download/installer-n69/release.toml --device n69`
+  (from a computer with Orchard's tool and its apple-16k platform layer; the release is just its
+  root, so Orchard supplies the platform layer, install tools and board data). It installs
+  Android as its own system through Orchard's USB installer — no Orchard Linux needed first —
+  and makes its boot entry the default, so `orchard launch --device n69` starts it (and
+  `orchard launch --list --device n69` shows the entry `android-<root>-22.2`).
 - Tests: `python3 -m unittest tests/test_installer.py` (port file, device-side installer,
   firmware packing), and `tests/test_finish.py` with `ORCHARD_BOOT_ENTRIES` pointing at Orchard's
   `boot-entries`.
