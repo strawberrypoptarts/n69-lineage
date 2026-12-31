@@ -11,11 +11,12 @@ TARGET_BOOTS_16K := true
 # lineage_n69.mk through its optional/* fragments.
 include device/mainline/common/BoardConfigMainlineCommon.mk
 
-# Arch: Apple Twister (ARMv8.0-A). cortex-a57 asks for nothing Twister lacks.
+# Arch: Apple Twister (ARMv8.0-A). Android 15's Soong has no cortex-a57 variant;
+# cortex-a53 (ARMv8.0-A, no LSE) asks for nothing Twister lacks.
 # 64-bit only: Android 15 on a 16 KB page kernel, no 32-bit compat apps.
 TARGET_ARCH := arm64
 TARGET_ARCH_VARIANT := armv8-a
-TARGET_CPU_VARIANT := cortex-a57
+TARGET_CPU_VARIANT := cortex-a53
 TARGET_CPU_ABI := arm64-v8a
 TARGET_CPU_ABI2 :=
 TARGET_SUPPORTS_64_BIT_APPS := true
