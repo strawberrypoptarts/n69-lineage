@@ -30,6 +30,10 @@ the Linux partition, the kernel and first stage built in their own workflow, and
 - **Sound**: speaker only, card `iPhone Speaker` (CS35L19). Microphones/earpiece not wired.
 - **Modem/RIL, camera, video decode**: not included yet.
 - **SELinux**: permissive (`androidboot.selinux=permissive`), adb asks nothing.
+- **16 KB userspace**: ELF segments aligned to 16 KB (`PRODUCT_MAX_PAGE_SIZE_SUPPORTED=16384`) and
+  Scudo as the allocator (`MALLOC_SVELTE=false`, `MALLOC_LOW_MEMORY=false` after the mainline/common
+  include: Go's jemalloc aborts on the 16 KB kernel with `Unsupported system page size`). Bionic is
+  built without the compile-time `PAGE_SIZE` macro, so Scudo gets the page size at runtime.
 
 ## Test it on a phone (installer)
 
@@ -82,7 +86,7 @@ Everything is built on GitHub Actions, started by hand. `versions.env` pins what
 | Workflow | Makes | Release |
 |---|---|---|
 | 1 Kernel | `Image.gz`, `n69.dtb`, `config.txt`, first stage; starts them in QEMU (aarch64) | `stage-kernel` |
-| 3 Android | `check`: reads the makefiles. `parts`: core from source. `hals`: the port's HALs. `images`: `system.img` and `vendor.img` as a relay over jobs | `stage-images` |
+| 3 Android | `check`: reads the makefiles. `parts`: core from source. `hals`: the port's HALs. `images`: `system.img` and `vendor.img` as a relay over jobs; before publishing, `scripts/verify-images.py` checks that libc uses Scudo (not jemalloc) and that sampled system/vendor ELFs are 16 KB aligned | `stage-images` |
 | Probe runner capacity | disk/RAM the free runner really gives after cleanup | none |
 
 Run `1 Kernel` first, then `3 Android` with goal `check`, then `hals`, then `images`.
