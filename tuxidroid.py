@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
@@ -52,8 +53,13 @@ def get(url):
 
 
 def release(repo, tag):
-    with get(f'https://api.github.com/repos/{repo}/releases/tags/{tag}') as r:
-        return {a['name']: a for a in json.load(r)['assets']}
+    try:
+        with get(f'https://api.github.com/repos/{repo}/releases/tags/{tag}') as r:
+            return {a['name']: a for a in json.load(r)['assets']}
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            sys.exit(f'{repo}: there is no release "{tag}" yet')
+        raise
 
 
 def download(asset, target):
