@@ -98,8 +98,17 @@ jobs:
             if [[ $(od -An -tx1 -N4 "$f" | tr -d " ") == 3aff26ed ]]; then "$OUT_DIR/host/linux-x86/bin/simg2img" "$f" $i.img; else cp "$f" .; fi
           done
           # Before anything is published: 16 KB alignment and Scudo, not jemalloc
+          # Soong writes product-specific variables: out/soong/soong.<TARGET_PRODUCT>.variables
+          # (for lineage_n69-bp1a-userdebug: out/soong/soong.lineage_n69.variables).
+          product=${LUNCH_TARGET%%-*}
+          soong_vars="$OUT_DIR/soong/soong.$product.variables"
+          if [[ ! -f $soong_vars ]]; then
+            soong_vars=$(find "$OUT_DIR/soong" -maxdepth 1 -type f -name 'soong.*.variables' \
+              ! -name '*.extra.variables' 2>/dev/null | sort | head -n 1)
+          fi
+          [[ -f $soong_vars ]] || { echo "::error::No Soong variables file found under $OUT_DIR/soong"; exit 1; }
           python3 "$GITHUB_WORKSPACE/scripts/verify-images.py" \
-            --soong-variables "$OUT_DIR/soong/soong.variables" system.img vendor.img
+            --soong-variables "$soong_vars" system.img vendor.img
           for i in system vendor; do zstd -q -T0 -12 --rm $i.img; done
           zstd -t *.zst
           sha256sum *.zst | tee SHA256SUMS

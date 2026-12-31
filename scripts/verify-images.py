@@ -9,9 +9,11 @@ Checks the things the 16 KB n69 kernel needs and that regressed once already:
     (jemalloc in Android 15 aborts on a 16 KB page kernel: "Unsupported system page size");
   * the native executables and libraries sampled from both images have every PT_LOAD
     segment aligned to at least 16 KB;
-  * when --soong-variables is given (out/soong/soong.variables on CI), the build really had
+  * when --soong-variables is given (out/soong/soong.<product>.variables on CI,
+    e.g. out/soong/soong.lineage_n69.variables), the build really had
     Malloc_low_memory=false, DeviceMaxPageSizeSupported="16384" and
-    DeviceNoBionicPageSizeMacro=true.
+    DeviceNoBionicPageSizeMacro=true; TargetBoots16K is checked in the matching
+    .extra.variables file beside it.
 
 Only reads the image files; no root, no mount, no loop device needed.
 """
@@ -164,8 +166,16 @@ def check_samples(images, system, vendor, work):
         raise AssertionError(f'only {checked} ELF files were checked; expected the system and vendor samples')
 
 
+def soong_extra_path(path):
+    """soong.<product>.variables -> soong.<product>.extra.variables (soong.variables -> soong.extra.variables)."""
+    path = Path(path)
+    stem = path.name[:-len('.variables')] if path.name.endswith('.variables') else path.name
+    return path.with_name(stem + '.extra.variables')
+
+
 def check_soong(path):
-    data = json.loads(Path(path).read_text())
+    path = Path(path)
+    data = json.loads(path.read_text())
     expect = {
         'Malloc_low_memory': False,
         'DeviceNoBionicPageSizeMacro': True,
@@ -177,13 +187,15 @@ def check_soong(path):
         if data[key] != want:
             raise AssertionError(f'{path}: {key} is {data[key]!r}, expected {want!r}')
     print(f'  soong config: Malloc_low_memory=false, DeviceMaxPageSizeSupported=16384, DeviceNoBionicPageSizeMacro=true')
-    # TargetBoots16K lives in soong.extra.variables (from soong_extra_config.mk), next to it.
-    extra = Path(path).with_name('soong.extra.variables')
-    if extra.exists():
-        var = json.loads(extra.read_text()).get('TargetBoots16K')
-        if var is not True:
-            raise AssertionError(f'{extra}: TargetBoots16K is {var!r}, expected true')
-        print('  soong config: TargetBoots16K=true')
+    # TargetBoots16K lives in the matching product-specific extra variables file
+    # (out/soong/soong.lineage_n69.extra.variables from soong_extra_config.mk), beside it.
+    extra = soong_extra_path(path)
+    if not extra.is_file():
+        raise AssertionError(f'{path}: matching extra variables file {extra} is missing')
+    var = json.loads(extra.read_text()).get('TargetBoots16K')
+    if var is not True:
+        raise AssertionError(f'{extra}: TargetBoots16K is {var!r}, expected true')
+    print(f'  soong config ({extra.name}): TargetBoots16K=true')
 
 
 def main():
