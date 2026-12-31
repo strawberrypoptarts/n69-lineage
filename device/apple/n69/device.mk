@@ -36,7 +36,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_COPY_FILES += \
     device/apple/n69/etc/init.n69.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.n69.rc \
     device/apple/n69/etc/fstab.n69:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.n69 \
-    device/apple/n69/etc/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
+    device/apple/n69/etc/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.n69.rc \
     device/apple/n69/etc/firmware-goes-here:$(TARGET_COPY_OUT_VENDOR)/firmware/README \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.xml
 
