@@ -183,7 +183,11 @@ def main():
     maps = o.output / 'root.map.json'
     maps.write_text(json.dumps({'format': 1, 'block_size': BLOCK, 'blocks': total, 'restored_bytes': restored, 'ranges': ranges}))
     manifest = o.output / manifest_name
-    manifest.write_text(f'''schema = 2
+    # schema 3: an image that brings its own kernel (base = "none"), has no Linux
+    # account (account = false) and lets the computer in over adb (access = "adb").
+    # Orchard's installers before 0.5 read schema 2 only and would treat it as a
+    # Linux distribution, so these keys go under schema 3.
+    manifest.write_text(f'''schema = 3
 kind = "orchard.install"
 distro = "android"
 name = {json.dumps(title(p))}
@@ -194,6 +198,8 @@ boards = {json.dumps([o.board])}
 
 [install]
 base = "none"
+account = false
+access = "adb"
 minimum_bytes = {restored + (1 << 30)}
 recommended_bytes = {restored + (4 << 30)}
 
