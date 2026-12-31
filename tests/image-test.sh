@@ -83,6 +83,8 @@ grep -qxF "$adbkey" "$n/android/data/misc/adb/adb_keys"
 ! find "$n/android" "$n/usr" "$n/etc" ! -uid 0 | grep .
 file "$n/android/system.img" "$n/android/vendor.img" | grep -v tmp || :; dumpe2fs -h "$n/android/system.img" >/dev/null 2>&1
 chroot "$n" /usr/bin/busybox sh -n /usr/bin/init    # only read: a chroot could restart this computer
+# the Android images inside the installer root are the ones scripts/verify-images.py accepts
+python3 "$(cd "$(dirname "$0")/.." && pwd)/scripts/verify-images.py" "$n/android/system.img" "$n/android/vendor.img"
 umount "$n/boot" "$n/run/orchard" "$n/run" "$n/dev" "$n/sys" "$n/proc" "$n"
 e2fsck -fn "$w/disk"
 echo "IMAGE TEST PASS"
