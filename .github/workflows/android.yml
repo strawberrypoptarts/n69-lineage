@@ -96,8 +96,12 @@ jobs:
             f=$OUT_DIR/target/product/n69/$i.img
             # A loop mount needs the raw image, not the sparse one
             if [[ $(od -An -tx1 -N4 "$f" | tr -d " ") == 3aff26ed ]]; then "$OUT_DIR/host/linux-x86/bin/simg2img" "$f" $i.img; else cp "$f" .; fi
-            zstd -q -T0 -12 --rm $i.img
           done
+          # Before anything is published: 16 KB alignment and Scudo, not jemalloc
+          python3 "$GITHUB_WORKSPACE/scripts/verify-images.py" \
+            --soong-variables "$OUT_DIR/soong/soong.variables" system.img vendor.img
+          for i in system vendor; do zstd -q -T0 -12 --rm $i.img; done
+          zstd -t *.zst
           sha256sum *.zst | tee SHA256SUMS
       - if: steps.build.outputs.result == 'done' && inputs.goal == 'images'
         run: bash scripts/publish-stage.sh stage-images images/*

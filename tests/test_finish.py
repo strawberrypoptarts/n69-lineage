@@ -84,6 +84,15 @@ class Finish(unittest.TestCase):
         # The computer's adb key, where Android keeps the keys it trusts (its /data is /android/data)
         key = r / 'android/data/misc/adb/adb_keys'
         self.assertEqual((key.read_text(), key.stat().st_mode & 0o777), (ADB_KEY + '\n', 0o600))
+        # The phone's firmware also goes in as an extra initrd part (boot-entries names it after
+        # the kernel's own initrd), for drivers that ask before /vendor/firmware is mounted
+        part = r / 'etc/orchard/initrd.d/50-firmware.cpio'
+        data = part.read_bytes()
+        self.assertIn(b'lib/firmware/apple/cal.bin', data)
+        self.assertIn(b'lib/firmware/brcm/wifi.bin', data)
+        self.assertIn('initrd /android-1a2b3c4d/22.2/initrd.d/50-firmware.cpio\n', entry)
+        self.assertEqual((r / 'boot/android-1a2b3c4d/22.2/initrd.d/50-firmware.cpio').read_bytes().lstrip(b'\0'), data)
+        self.assertEqual((r / 'boot/android-1a2b3c4d/22.2/initrd').read_bytes(), b'usr/lib/modules/22.2/initrd')
         # The replaced system's files go; those of a partition that stays do not
         self.assertFalse((r / 'boot/loader/entries/old.conf').exists() or (r / 'boot/old').exists())
         self.assertTrue((r / 'boot/loader/entries/ios.conf').exists() and (r / 'boot/ios/linux').exists())
@@ -95,6 +104,7 @@ class Finish(unittest.TestCase):
         code, events = self.finish(key=False)
         self.assertEqual(code, 0, (events, self.log))
         self.assertFalse((r / 'android/data/misc/adb/adb_keys').exists())
+        self.assertIn(b'lib/firmware/brcm/wifi.bin', (r / 'etc/orchard/initrd.d/50-firmware.cpio').read_bytes())
 
     def refused(self, code, **change):
         status, events = self.finish(**change)

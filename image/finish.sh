@@ -87,6 +87,24 @@ if [ -n "$bundle" ] && [ "$bundle" != null ]; then
     done_step firmware
 fi
 
+# The built-in drivers ask for firmware before the first stage has mounted /vendor/firmware.
+# Orchard's boot-entries adds every file in /etc/orchard/initrd.d to the entry's initrd, after
+# the kernel's own; as a newc archive there, the firmware is unpacked into the initramfs's
+# /lib/firmware (and stays through kernel updates).
+if [ -d "$R/usr/lib/firmware" ] && find "$R/usr/lib/firmware" -type f | grep -q .; then
+    staging=$R/run/tuxidroid-fwroot; list=$R/run/tuxidroid-firmware.list
+    part=$R/etc/orchard/initrd.d/50-firmware.cpio
+    rm -rf "$staging"; mkdir -p "$staging/lib" "$R/etc/orchard/initrd.d"
+    ln -s "$R/usr/lib/firmware" "$staging/lib/firmware"
+    (cd "$staging" && find -L lib/firmware -type f | LC_ALL=C sort) > "$list"
+    if [ -s "$list" ]; then
+        (cd "$staging" && cpio -o -H newc --quiet < "$list") > "$part"
+        chmod 0644 "$part"
+        [ -n "$R" ] || chown 0:0 "$part"
+    fi
+    rm -rf "$list" "$staging"
+fi
+
 # USB debugging allowed by the person: this computer's adb public key, where Android keeps the
 # keys it trusts (its /data is /android/data on the root partition).
 key=$(get usb_debugging.key)

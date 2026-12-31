@@ -9,7 +9,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommen
   imagemagick protobuf-compiler python3-protobuf lib32readline-dev lib32z1-dev libdw-dev \
   libelf-dev lz4 libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
   schedtool squashfs-tools xsltproc zip zlib1g-dev python3 python-is-python3 \
-  btrfs-progs zstd
+  btrfs-progs zstd e2fsprogs
 sudo apt-get clean
 
 git lfs install --skip-repo

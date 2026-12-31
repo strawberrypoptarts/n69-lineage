@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE))
 import tuxidroid  # noqa: E402
 
 BLOCK = 4096
-APPLETS = ('awk basename cat chmod chown cmp cp cut date dd df dirname find grep gzip head ln ls mkdir mount mv od '
+APPLETS = ('awk basename cat chmod chown cmp cp cpio cut date dd df dirname find grep gzip head ln ls mkdir mount mv od '
            'reboot rm rmdir sed sh sha256sum sleep sort sync tail tar tr umount uname wc').split()
 # The features are Orchard's own image recipe's (boot/root-image), whatever this computer's defaults are
 CONFIG = '''[defaults]

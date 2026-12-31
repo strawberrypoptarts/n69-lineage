@@ -30,7 +30,11 @@ $(call inherit-product, vendor/lineage/config/common_mini_go_phone.mk)
 # gatekeeper, props, sepolicy and the 16 KB page size flags.
 PRODUCT_IS_GO := true
 $(call inherit-product, device/mainline/common/mainline_common.mk)
+# 16 KB page userspace, explicitly: every ELF segment aligned to 16 KB, and bionic without
+# a compile-time PAGE_SIZE macro (so libc and Scudo ask the kernel for the page size at runtime).
 $(call inherit-product, $(DEVICE_PATH)/device.mk)
+PRODUCT_MAX_PAGE_SIZE_SUPPORTED := 16384
+PRODUCT_NO_BIONIC_PAGE_SIZE_MACRO := true
 
 PRODUCT_NAME := lineage_n69
 PRODUCT_DEVICE := n69

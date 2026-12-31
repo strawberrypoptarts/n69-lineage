@@ -11,6 +11,14 @@ TARGET_BOOTS_16K := true
 # lineage_n69.mk through its optional/* fragments.
 include device/mainline/common/BoardConfigMainlineCommon.mk
 
+# Allocator: Android Go makes mainline/common's BoardConfig set MALLOC_SVELTE := true, which
+# switches libc from Scudo to jemalloc. Android 15's jemalloc refuses a 16 KB page kernel
+# ("<jemalloc>: Unsupported system page size"), so Android init dies before the framework
+# starts. Keep Scudo (16 KB ELF alignment, page size at runtime); these must come after the
+# include, since makefiles evaluate top to bottom.
+MALLOC_SVELTE := false
+MALLOC_LOW_MEMORY := false
+
 # Arch: Apple Twister (ARMv8.0-A). Android 15's Soong has no cortex-a57 variant;
 # cortex-a53 (ARMv8.0-A, no LSE) asks for nothing Twister lacks.
 # 64-bit only: Android 15 on a 16 KB page kernel, no 32-bit compat apps.
@@ -57,5 +65,3 @@ BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_n69
 BOARD_HOSTAPD_PRIVATE_LIB := lib_driver_cmd_n69
 # No hotspot yet
 WIFI_HIDL_FEATURE_DISABLE_AP := true
-
-MALLOC_SVELTE := true

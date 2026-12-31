@@ -73,6 +73,9 @@ grep -qx "architecture aa64" "$n"/boot/loader/entries/$slug-1a2b3c4d-22.2.conf
 grep -q "default $slug-1a2b3c4d-" "$n/boot/loader/loader.conf"
 [ "$(stat -c '%u %a' "$n/usr/lib/firmware/apple/cal")" = '0 600' ]
 [ "$(stat -c %a "$n/usr/lib/firmware/apple/aop-s8000.bin")" = 644 ]
+# the firmware is also an extra initrd part the entry names, for the drivers that ask before /vendor
+grep -q "initrd /$slug-1a2b3c4d/22.2/initrd.d/50-firmware.cpio" "$n"/boot/loader/entries/$slug-1a2b3c4d-22.2.conf
+grep -aq 'lib/firmware/apple/aop-s8000.bin' "$n"/boot/$slug-1a2b3c4d/22.2/initrd.d/50-firmware.cpio
 grep -qxF "$adbkey" "$n/android/data/misc/adb/adb_keys"
 [ "$(stat -c '%u %a' "$n/android/data/misc/adb/adb_keys")" = '0 600' ]
 [ ! -e "$w/run/platform.tar.gz" ]
