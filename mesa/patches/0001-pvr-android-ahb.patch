@@ -1,0 +1,642 @@
+From: iphone-se-android15 contributors
+Subject: [PATCH] pvr: Android support (native buffers, AHardwareBuffer)
+
+Adds VK_ANDROID_native_buffer and VK_ANDROID_external_memory_android_hardware_buffer
+to the PowerVR driver, importing gralloc's dma-bufs as linear images. The two
+new files are based on panvk_android.[ch] (Copyright 2025 Google LLC, MIT).
+Does not look for a display device on Android, where the composer owns it.
+---
+diff --git a/src/imagination/vulkan/meson.build b/src/imagination/vulkan/meson.build
+index b01a639..a8d5176 100644
+--- a/src/imagination/vulkan/meson.build
++++ b/src/imagination/vulkan/meson.build
+@@ -71,6 +71,10 @@ pvr_files = files(
+   'pvr_utrace.c',
+ )
+ 
++if with_platform_android
++  pvr_files += files('pvr_android.c')
++endif
++
+ pvr_includes = [
+   include_directories('winsys'),
+   libpowervr_pds_includes,
+diff --git a/src/imagination/vulkan/pvr_android.c b/src/imagination/vulkan/pvr_android.c
+new file mode 100644
+index 0000000..f22457c
+--- /dev/null
++++ b/src/imagination/vulkan/pvr_android.c
+@@ -0,0 +1,370 @@
++/*
++ * Copyright 2026 iPhone-SE-Android15 contributors
++ * Based on panvk_android.c, Copyright 2025 Google LLC
++ * SPDX-License-Identifier: MIT
++ *
++ * Android buffers: VK_ANDROID_native_buffer (the platform's swapchains) and
++ * VK_ANDROID_external_memory_android_hardware_buffer. Both are dma-bufs that
++ * gralloc allocated; they are imported as linear images with the exporter's
++ * row pitch, the path the driver uses for dma-bufs elsewhere.
++ */
++
++#include "pvr_android.h"
++
++#include <assert.h>
++#include <errno.h>
++#include <string.h>
++#include <strings.h>
++#include <unistd.h>
++
++#include <vndk/hardware_buffer.h>
++#include "vulkan/vk_android_native_buffer.h"
++
++#include "drm-uapi/drm_fourcc.h"
++#include "pvr_device.h"
++#include "pvr_image.h"
++#include "pvr_physical_device.h"
++#include "pvr_winsys.h"
++#include "util/log.h"
++#include "util/os_file.h"
++#include "vk_alloc.h"
++#include "vk_android.h"
++#include "vk_device_memory.h"
++#include "vk_image.h"
++#include "vk_log.h"
++#include "vk_util.h"
++
++#define PVR_ANDROID_MAX_PLANES 4
++
++bool pvr_android_is_gralloc_image(const VkImageCreateInfo *pCreateInfo)
++{
++   vk_foreach_struct_const (sType, ext, pCreateInfo->pNext) {
++      switch ((uint32_t)sType) {
++      case VK_STRUCTURE_TYPE_NATIVE_BUFFER_ANDROID:
++         return true;
++      case VK_STRUCTURE_TYPE_IMAGE_SWAPCHAIN_CREATE_INFO_KHR: {
++         const VkImageSwapchainCreateInfoKHR *info = (const void *)ext;
++         if (info->swapchain != VK_NULL_HANDLE)
++            return true;
++         break;
++      }
++      case VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO: {
++         const VkExternalMemoryImageCreateInfo *info = (const void *)ext;
++         if (info->handleTypes &
++             VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID)
++            return true;
++         break;
++      }
++      default:
++         break;
++      }
++   }
++
++   return false;
++}
++
++/*
++ * Lay @image out over a gralloc buffer. Nothing here is kept: the
++ * chain built here is only read during pvr_image_init().
++ */
++static VkResult
++pvr_android_image_init(struct pvr_device *device,
++                       const VkImageCreateInfo *create_info,
++                       VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_info,
++                       struct pvr_image *image)
++{
++   VkResult result;
++
++   /* A gralloc without a modifier query (Mesa's fallback, used with minigbm's
++    * mapper) says INVALID. minigbm's dumb-buffer backend has linear only. */
++   if (mod_info->drmFormatModifier == DRM_FORMAT_MOD_INVALID)
++      mod_info->drmFormatModifier = DRM_FORMAT_MOD_LINEAR;
++
++   mod_info->pNext = create_info->pNext;
++
++   VkImageCreateInfo local = *create_info;
++   local.pNext = mod_info;
++   local.format = image->vk.format;
++   local.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
++
++   image->vk.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
++   /* shared with other processes: keeps the driver's private layouts away */
++   image->vk.external_handle_types |=
++      VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++
++   result = pvr_image_init(device, &local, image);
++   if (result != VK_SUCCESS) {
++      mesa_loge("pvr: gralloc buffer %ux%u format %d refused: modifier 0x%llx, "
++                "planes %u, offset %llu, pitch %llu (%d)",
++                local.extent.width,
++                local.extent.height,
++                (int)local.format,
++                (unsigned long long)mod_info->drmFormatModifier,
++                mod_info->drmFormatModifierPlaneCount,
++                (unsigned long long)mod_info->pPlaneLayouts[0].offset,
++                (unsigned long long)mod_info->pPlaneLayouts[0].rowPitch,
++                (int)result);
++   }
++
++   return result;
++}
++
++static VkResult pvr_android_anb_init(struct pvr_device *device,
++                                     const VkImageCreateInfo *create_info,
++                                     struct pvr_image *image)
++{
++   VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info;
++   VkSubresourceLayout layouts[PVR_ANDROID_MAX_PLANES];
++   VkResult result;
++
++   result = vk_android_get_anb_layout(create_info,
++                                      &mod_info,
++                                      layouts,
++                                      PVR_ANDROID_MAX_PLANES);
++   if (result != VK_SUCCESS)
++      return result;
++
++   return pvr_android_image_init(device, create_info, &mod_info, image);
++}
++
++VkResult pvr_android_create_gralloc_image(VkDevice _device,
++                                          const VkImageCreateInfo *pCreateInfo,
++                                          const VkAllocationCallbacks *pAllocator,
++                                          VkImage *pImage)
++{
++   VK_FROM_HANDLE(pvr_device, device, _device);
++   struct pvr_image *image;
++   VkResult result;
++
++   image =
++      vk_image_create(&device->vk, pCreateInfo, pAllocator, sizeof(*image));
++   if (!image)
++      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++
++   /* Only a native buffer is known now. An AHB image gets its layout when its
++    * memory is allocated, a swapchain alias when it is bound. */
++   if (!vk_image_is_android_native_buffer(&image->vk)) {
++      image->plane_count = vk_format_get_plane_count(image->vk.format);
++      image->alignment = device->pdevice->ws->page_size;
++
++      result = vk_android_init_deferred_image(&device->vk,
++                                              &image->vk,
++                                              pCreateInfo,
++                                              pAllocator);
++      if (result != VK_SUCCESS) {
++         vk_image_destroy(&device->vk, pAllocator, &image->vk);
++         return vk_error(device, result);
++      }
++
++      *pImage = pvr_image_to_handle(image);
++      return VK_SUCCESS;
++   }
++
++   result = pvr_android_anb_init(device, pCreateInfo, image);
++   if (result != VK_SUCCESS) {
++      vk_image_destroy(&device->vk, pAllocator, &image->vk);
++      return vk_error(device, result);
++   }
++
++   result =
++      vk_android_import_anb(&device->vk, pCreateInfo, pAllocator, &image->vk);
++   if (result != VK_SUCCESS) {
++      mesa_loge("pvr: importing a native buffer failed (%d)", (int)result);
++      device->vk.dispatch_table.DestroyImage(_device,
++                                             pvr_image_to_handle(image),
++                                             pAllocator);
++      return vk_error(device, result);
++   }
++
++   *pImage = pvr_image_to_handle(image);
++
++   return VK_SUCCESS;
++}
++
++VkResult pvr_android_get_wsi_memory(struct pvr_device *device,
++                                    const VkBindImageMemoryInfo *bind_info,
++                                    VkDeviceMemory *out_mem)
++{
++   VK_FROM_HANDLE(pvr_image, image, bind_info->image);
++   const VkImageCreateInfo *deferred = image->vk.android_deferred_create_info;
++   const VkNativeBufferANDROID *anb =
++      vk_find_struct_const(bind_info->pNext, NATIVE_BUFFER_ANDROID);
++   VkResult result;
++
++   if (!deferred || !anb)
++      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
++
++   VkNativeBufferANDROID local_anb = *anb;
++   local_anb.pNext = deferred->pNext;
++
++   VkImageCreateInfo create_info = *deferred;
++   create_info.pNext = &local_anb;
++
++   result = pvr_android_anb_init(device, &create_info, image);
++   if (result != VK_SUCCESS)
++      return vk_error(device, result);
++
++   result = vk_android_import_anb_memory(&device->vk,
++                                         &image->vk,
++                                         anb,
++                                         &device->vk.alloc);
++   if (result != VK_SUCCESS)
++      return vk_error(device, result);
++
++   *out_mem = image->vk.anb_memory;
++
++   return VK_SUCCESS;
++}
++
++bool pvr_android_is_ahb_memory(const VkMemoryAllocateInfo *pAllocateInfo)
++{
++   vk_foreach_struct_const (sType, ext, pAllocateInfo->pNext) {
++      switch ((uint32_t)sType) {
++      case VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID:
++         return true;
++      case VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO: {
++         const VkExportMemoryAllocateInfo *info = (const void *)ext;
++         if (info->handleTypes &
++             VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID)
++            return true;
++         break;
++      }
++      default:
++         break;
++      }
++   }
++
++   return false;
++}
++
++static VkResult
++pvr_android_import_ahb_memory(VkDevice _device,
++                              const VkMemoryAllocateInfo *pAllocateInfo,
++                              struct AHardwareBuffer *ahb,
++                              const VkAllocationCallbacks *pAllocator,
++                              VkDeviceMemory *pMem)
++{
++   VK_FROM_HANDLE(pvr_device, device, _device);
++   const native_handle_t *handle = AHardwareBuffer_getNativeHandle(ahb);
++   VkDeviceSize size = pAllocateInfo->allocationSize;
++   VkImage image_handle = VK_NULL_HANDLE;
++   VkResult result;
++   int fd;
++
++   if (!handle || handle->numFds < 1)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
++   const VkMemoryDedicatedAllocateInfo *dedicated =
++      vk_find_struct_const(pAllocateInfo->pNext,
++                           MEMORY_DEDICATED_ALLOCATE_INFO);
++
++   if (dedicated && dedicated->image != VK_NULL_HANDLE) {
++      VK_FROM_HANDLE(pvr_image, image, dedicated->image);
++      VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info;
++      VkSubresourceLayout layouts[PVR_ANDROID_MAX_PLANES];
++      VkMemoryRequirements reqs;
++
++      if (!image->vk.android_deferred_create_info)
++         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
++      result = vk_android_get_ahb_layout(ahb,
++                                         &mod_info,
++                                         layouts,
++                                         PVR_ANDROID_MAX_PLANES);
++      if (result != VK_SUCCESS)
++         return result;
++
++      result = pvr_android_image_init(device,
++                                      image->vk.android_deferred_create_info,
++                                      &mod_info,
++                                      image);
++      if (result != VK_SUCCESS)
++         return result;
++
++      device->vk.dispatch_table.GetImageMemoryRequirements(_device,
++                                                           dedicated->image,
++                                                           &reqs);
++      size = reqs.size;
++      image_handle = dedicated->image;
++   }
++
++   if (!size) {
++      const off_t end = lseek(handle->data[0], 0, SEEK_END);
++      if (end <= 0)
++         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      size = (VkDeviceSize)end;
++   }
++
++   fd = os_dupfd_cloexec(handle->data[0]);
++   if (fd < 0) {
++      return errno == EMFILE ? VK_ERROR_TOO_MANY_OBJECTS
++                             : VK_ERROR_OUT_OF_HOST_MEMORY;
++   }
++
++   const VkMemoryDedicatedAllocateInfo local_dedicated = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
++      .image = image_handle,
++   };
++   const VkImportMemoryFdInfoKHR fd_info = {
++      .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
++      .pNext = &local_dedicated,
++      .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++      .fd = fd,
++   };
++   const VkMemoryAllocateInfo alloc_info = {
++      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
++      .pNext = &fd_info,
++      .allocationSize = size,
++      .memoryTypeIndex = pAllocateInfo->memoryTypeIndex,
++   };
++
++   /* owns the fd when it succeeds */
++   result = device->vk.dispatch_table.AllocateMemory(_device,
++                                                     &alloc_info,
++                                                     pAllocator,
++                                                     pMem);
++   if (result != VK_SUCCESS)
++      close(fd);
++
++   return result;
++}
++
++VkResult pvr_android_allocate_ahb_memory(VkDevice _device,
++                                         const VkMemoryAllocateInfo *pAllocateInfo,
++                                         const VkAllocationCallbacks *pAllocator,
++                                         VkDeviceMemory *pMem)
++{
++   VK_FROM_HANDLE(pvr_device, device, _device);
++   struct AHardwareBuffer *ahb;
++   VkResult result;
++
++   const VkImportAndroidHardwareBufferInfoANDROID *import =
++      vk_find_struct_const(pAllocateInfo->pNext,
++                           IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID);
++   if (import) {
++      ahb = import->buffer;
++      AHardwareBuffer_acquire(ahb);
++   } else {
++      ahb = vk_alloc_ahardware_buffer(pAllocateInfo);
++      if (!ahb)
++         return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++   }
++
++   result = pvr_android_import_ahb_memory(_device,
++                                          pAllocateInfo,
++                                          ahb,
++                                          pAllocator,
++                                          pMem);
++   if (result != VK_SUCCESS) {
++      mesa_loge("pvr: AHardwareBuffer import failed (%d)", (int)result);
++      AHardwareBuffer_release(ahb);
++      return vk_error(device, result);
++   }
++
++   /* released by vk_device_memory_destroy() */
++   VK_FROM_HANDLE(vk_device_memory, mem, *pMem);
++   assert(!mem->ahardware_buffer);
++   mem->ahardware_buffer = ahb;
++
++   return VK_SUCCESS;
++}
+diff --git a/src/imagination/vulkan/pvr_android.h b/src/imagination/vulkan/pvr_android.h
+new file mode 100644
+index 0000000..7eecb15
+--- /dev/null
++++ b/src/imagination/vulkan/pvr_android.h
+@@ -0,0 +1,38 @@
++/*
++ * Copyright 2026 iPhone-SE-Android15 contributors
++ * Based on panvk_android.h, Copyright 2025 Google LLC
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef PVR_ANDROID_H
++#define PVR_ANDROID_H
++
++#include <stdbool.h>
++#include <vulkan/vulkan.h>
++
++struct pvr_device;
++
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++
++bool pvr_android_is_gralloc_image(const VkImageCreateInfo *pCreateInfo);
++
++VkResult pvr_android_create_gralloc_image(VkDevice _device,
++                                          const VkImageCreateInfo *pCreateInfo,
++                                          const VkAllocationCallbacks *pAllocator,
++                                          VkImage *pImage);
++
++/* The memory of a swapchain image bound without a VkDeviceMemory. */
++VkResult pvr_android_get_wsi_memory(struct pvr_device *device,
++                                    const VkBindImageMemoryInfo *bind_info,
++                                    VkDeviceMemory *out_mem);
++
++bool pvr_android_is_ahb_memory(const VkMemoryAllocateInfo *pAllocateInfo);
++
++VkResult pvr_android_allocate_ahb_memory(VkDevice _device,
++                                         const VkMemoryAllocateInfo *pAllocateInfo,
++                                         const VkAllocationCallbacks *pAllocator,
++                                         VkDeviceMemory *pMem);
++
++#endif /* VK_USE_PLATFORM_ANDROID_KHR */
++
++#endif /* PVR_ANDROID_H */
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index 63b29ce..c16cf98 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -28,6 +28,7 @@
+  */
+ 
+ #include "pvr_bo_log.h"
++#include "pvr_android.h"
+ #include "pvr_device.h"
+ 
+ #include <assert.h>
+@@ -216,6 +217,15 @@ VkResult pvr_AllocateMemory(VkDevice _device,
+    const VkImportMemoryFdInfoKHR *fd_info = NULL;
+    VK_FROM_HANDLE(pvr_device, device, _device);
+ 
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   if (pvr_android_is_ahb_memory(pAllocateInfo)) {
++      return pvr_android_allocate_ahb_memory(_device,
++                                             pAllocateInfo,
++                                             pAllocator,
++                                             pMem);
++   }
++#endif
++
+    if (vk_device_is_lost_no_report(&device->vk)) {
+       if (unlikely(device->bo_log))
+          pvr_bo_log_memory_alloc(device,
+diff --git a/src/imagination/vulkan/pvr_formats.c b/src/imagination/vulkan/pvr_formats.c
+index 56a3047..163d77c 100644
+--- a/src/imagination/vulkan/pvr_formats.c
++++ b/src/imagination/vulkan/pvr_formats.c
+@@ -54,6 +54,7 @@
+ #include "vk_enum_defines.h"
+ #include "vk_enum_to_str.h"
+ #include "vk_format.h"
++#include "vk_android.h"
+ #include "vk_log.h"
+ #include "vk_util.h"
+ 
+@@ -1114,6 +1115,12 @@ VkResult pvr_GetPhysicalDeviceImageFormatProperties2(
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |
+             VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+          break;
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++      case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID:
++         return vk_android_get_ahb_image_properties(physicalDevice,
++                                                    pImageFormatInfo,
++                                                    pImageFormatProperties);
++#endif
+       default:
+          return vk_error(pdevice, VK_ERROR_FORMAT_NOT_SUPPORTED);
+       }
+@@ -1178,6 +1185,13 @@ void pvr_GetPhysicalDeviceExternalBufferProperties(
+          VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+       /* clang-format on */
+       return;
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID:
++      vk_android_get_ahb_buffer_properties(physicalDevice,
++                                           pExternalBufferInfo,
++                                           pExternalBufferProperties);
++      return;
++#endif
+    default:
+       break;
+    }
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index 68f5d1f..5c42554 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -21,6 +21,7 @@
+  * SOFTWARE.
+  */
+ 
++#include "pvr_android.h"
+ #include "pvr_bo_log.h"
+ #include "pvr_image.h"
+ 
+@@ -456,6 +457,15 @@ VkResult pvr_CreateImage(VkDevice _device,
+    VK_FROM_HANDLE(pvr_device, device, _device);
+    struct pvr_image *image;
+ 
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++   if (pvr_android_is_gralloc_image(pCreateInfo)) {
++      return pvr_android_create_gralloc_image(_device,
++                                              pCreateInfo,
++                                              pAllocator,
++                                              pImage);
++   }
++#endif
++
+    if (wsi_common_is_swapchain_image(pCreateInfo)) {
+       return wsi_common_create_swapchain_image(&device->pdevice->wsi_device,
+                                                pCreateInfo,
+@@ -781,7 +791,28 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
+       VkDeviceSize offset = pBindInfos[i].memoryOffset;
+       VkResult result;
+ 
+-#if defined(PVR_USE_WSI_PLATFORM)
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++      if (!mem) {
++         VkDeviceMemory wsi_memory;
++
++         result =
++            pvr_android_get_wsi_memory(device, &pBindInfos[i], &wsi_memory);
++         if (result != VK_SUCCESS) {
++            while (i--) {
++               VK_FROM_HANDLE(pvr_image, bound, pBindInfos[i].image);
++
++               pvr_image_fini(device, bound);
++            }
++
++            return result;
++         }
++
++         mem = pvr_device_memory_from_handle(wsi_memory);
++         offset = 0;
++      }
++#endif
++
++#if PVR_USE_WSI_PLATFORM
+       const VkBindImageMemorySwapchainInfoKHR *swapchain_info =
+          vk_find_struct_const(pBindInfos[i].pNext,
+                               BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR);
+@@ -798,7 +829,7 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
+ #endif
+ 
+       bool swapchain_bound = false;
+-#if defined(PVR_USE_WSI_PLATFORM)
++#if PVR_USE_WSI_PLATFORM
+       swapchain_bound = swapchain_info && swapchain_info->swapchain != VK_NULL_HANDLE;
+ #endif
+       if (pvr_image_lazy_qualifies(device, image, mem, swapchain_bound)) {
+diff --git a/src/imagination/vulkan/pvr_instance.c b/src/imagination/vulkan/pvr_instance.c
+index dc54f70..478a8f3 100644
+--- a/src/imagination/vulkan/pvr_instance.c
++++ b/src/imagination/vulkan/pvr_instance.c
+@@ -121,7 +121,8 @@ pvr_drm_device_is_compatible(drmDevicePtr drm_dev)
+    return is_pvr;
+ }
+ 
+-static bool pvr_drm_device_is_compatible_display(drmDevicePtr drm_dev)
++UNUSED static bool
++pvr_drm_device_is_compatible_display(drmDevicePtr drm_dev)
+ {
+    uint64_t has_dumb_buffer = 0;
+    uint64_t prime_caps = 0;
+@@ -232,7 +233,10 @@ pvr_physical_device_enumerate(struct vk_instance *const vk_instance)
+    mesa_logd("Found compatible render device '%s'.",
+              drm_render_device->nodes[DRM_NODE_RENDER]);
+ 
+-   /* ...then find a compatible display node, if available. */
++   /* ...then find a compatible display node, if available. Not on Android: the
++    * hardware composer owns the display, and the first process to open an
++    * unowned primary node becomes DRM master, which could lock it out. */
++#ifndef VK_USE_PLATFORM_ANDROID_KHR
+    for (int i = 0; i < num_drm_devices; i++) {
+       drmDevice *const drm_dev = drm_devices[i];
+ 
+@@ -250,6 +254,7 @@ pvr_physical_device_enumerate(struct vk_instance *const vk_instance)
+                 drm_display_device->nodes[DRM_NODE_PRIMARY]);
+       break;
+    }
++#endif
+ 
+    pdevice = vk_alloc(&vk_instance->alloc,
+                       sizeof(*pdevice),
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index 16e5321..dc89dbc 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -18,6 +18,7 @@
+ #include "git_sha1.h"
+ 
+ #include "util/disk_cache.h"
++#include "vk_android.h"
+ #include "util/ralloc.h"
+ #include "util/os_misc.h"
+ #include "util/u_debug.h"
+@@ -237,12 +238,17 @@ static void pvr_physical_device_get_supported_extensions(
+       .EXT_transform_feedback = true,
+       .EXT_vertex_attribute_divisor = true,
+       .EXT_zero_initialize_device_memory = true,
+-#ifdef PVR_USE_WSI_PLATFORM
++#if PVR_USE_WSI_PLATFORM
+       .GOOGLE_display_timing =
+          wsi_instance_supports_google_display_timing(&instance->vk,
+                                                      &instance->drirc.options),
+ #endif
+       .IMG_filter_linear_2d = true,
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++      .ANDROID_external_memory_android_hardware_buffer =
++         vk_android_get_ugralloc() != NULL,
++      .ANDROID_native_buffer = vk_android_get_ugralloc() != NULL,
++#endif
+    };
+ }
+ 

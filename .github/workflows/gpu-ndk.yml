@@ -1,0 +1,63 @@
+name: Standalone PowerVR Android driver
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-venv python3-mako python3-ply python3-yaml python3-packaging ninja-build \
+            clang-18 llvm-18-dev llvm-18-tools libclang-18-dev libclang-cpp18-dev libllvmspirvlib-18-dev \
+            spirv-tools glslang-tools libdrm-dev libexpat1-dev libzstd-dev zlib1g-dev libelf-dev bison flex pkg-config
+          python3 -m venv --system-site-packages /tmp/n69-mesa-tools
+          /tmp/n69-mesa-tools/bin/pip install 'meson==1.9.1'
+          sudo mkdir -p /build/n69-mesa-host
+          sudo chown "$(id -u):$(id -g)" /build/n69-mesa-host
+      - name: Restore proven host shader tools
+        id: gpu_host_cache
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/n69-mesa-tools/bin/mesa_clc
+            /tmp/n69-mesa-tools/bin/vtn_bindgen2
+            /tmp/n69-mesa-tools/bin/pco_clc
+            /tmp/n69-mesa-tools/bin/pdsc_precomp
+          key: n69-mesa-host-ubuntu24-${{ runner.arch }}-${{ hashFiles('versions.env', 'scripts/build-gpu-host-tools.sh') }}
+      - name: Prepare pinned Mesa and host generators
+        run: bash scripts/build-gpu-host-tools.sh
+      - name: Save host-vulkan tools
+        if: steps.gpu_host_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /tmp/n69-mesa-tools/bin/mesa_clc
+            /tmp/n69-mesa-tools/bin/vtn_bindgen2
+            /tmp/n69-mesa-tools/bin/pco_clc
+            /tmp/n69-mesa-tools/bin/pdsc_precomp
+          key: n69-mesa-host-ubuntu24-${{ runner.arch }}-${{ hashFiles('versions.env', 'scripts/build-gpu-host-tools.sh') }}
+      - name: Cross-build standalone PowerVR HAL with shared graphics support
+        run: bash scripts/build-gpu-ndk.sh
+      - name: Upload driver
+        uses: actions/upload-artifact@v4
+        with:
+          name: n69-powervr-ndk
+          path: gpu-artifact/vulkan.powervr_mesa.so
+          if-no-files-found: error
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n69-powervr-ndk-diagnostics
+          path: |
+            ${{ runner.temp }}/n69-gpu-ndk/build/meson-logs/
+            ${{ runner.temp }}/n69-gpu-ndk/build/compile_commands.json
+            ${{ runner.temp }}/n69-gpu-ndk/libdrm-build/meson-logs/
+          if-no-files-found: ignore
