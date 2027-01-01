@@ -92,17 +92,16 @@ fi
 # the kernel's own; as a newc archive there, the firmware is unpacked into the initramfs's
 # /lib/firmware (and stays through kernel updates).
 if [ -d "$R/usr/lib/firmware" ] && find "$R/usr/lib/firmware" -type f | grep -q .; then
-    staging=$R/run/tuxidroid-fwroot; list=$R/run/tuxidroid-firmware.list
+    list=$R/run/tuxidroid-firmware.list
     part=$R/etc/orchard/initrd.d/50-firmware.cpio
-    rm -rf "$staging"; mkdir -p "$staging/lib" "$R/etc/orchard/initrd.d"
-    ln -s "$R/usr/lib/firmware" "$staging/lib/firmware"
-    (cd "$staging" && find -L lib/firmware -type f | LC_ALL=C sort) > "$list"
-    if [ -s "$list" ]; then
-        (cd "$staging" && cpio -o -H newc --quiet < "$list") > "$part"
-        chmod 0644 "$part"
-        [ -n "$R" ] || chown 0:0 "$part"
-    fi
-    rm -rf "$list" "$staging"
+    mkdir -p "$R/etc/orchard/initrd.d"
+    # The kernel's newc unpacker does not create missing parent directories.
+    # Archive real directories before their children, including lib itself.
+    (cd "$R/usr" && { printf '%s\n' lib; find lib/firmware -type d -o -type f | LC_ALL=C sort; }) > "$list"
+    (cd "$R/usr" && cpio -o -H newc --quiet < "$list") > "$part"
+    chmod 0644 "$part"
+    [ -n "$R" ] || chown 0:0 "$part"
+    rm -f "$list"
 fi
 
 # USB debugging allowed by the person: this computer's adb public key, where Android keeps the

@@ -100,3 +100,18 @@ Other drivers retain their prior behavior; device permissions are unchanged.
 Both patches apply to the pinned sources, but actual master ownership on
 the phone has not been independently confirmed and hardware testing remains.
 No kernel change is needed.
+
+## On-device follow-up: display works, but no touchscreen
+
+The DRM master build displays LineageOS's welcome screen. ADB reports
+sys.boot_completed=1 and an enabled eDP controller. However, /proc/bus/input/devices
+lists only gpio-keys. The apple-z2 driver registered the touchscreen briefly
+and then failed its probe with ENOENT for apple/n69-fwstart.z2fw; AOP and
+SmartIO firmware also failed early. All three firmware files exist later
+under /vendor/firmware. The previous finish hook packed only files in its
+newc archive, omitting the parent directories required by the kernel's
+initramfs unpacker. Archive actual directories before their contents, and
+test the parsed newc headers and parent order, not just filename substrings.
+Only the installer image needs repackaging; no kernel or Android compilation
+is necessary. Touch on the fixed image is not yet verified. Frame skips
+and failing vblank waits also indicate a separate rendering performance issue.

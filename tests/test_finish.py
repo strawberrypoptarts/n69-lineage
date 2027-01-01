@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -90,6 +91,30 @@ class Finish(unittest.TestCase):
         data = part.read_bytes()
         self.assertIn(b'lib/firmware/apple/cal.bin', data)
         self.assertIn(b'lib/firmware/brcm/wifi.bin', data)
+        # Parse the actual newc headers. Merely finding filenames in the byte
+        # stream misses the missing-parent failure of the kernel unpacker.
+        offset = 0
+        directories = set()
+        files = set()
+        while True:
+            self.assertEqual(data[offset:offset + 6], b'070701')
+            fields = [int(data[offset + 6 + i * 8:offset + 14 + i * 8], 16)
+                      for i in range(13)]
+            mode, size, namesize = fields[1], fields[6], fields[11]
+            name = data[offset + 110:offset + 110 + namesize - 1].decode()
+            if name == 'TRAILER!!!':
+                break
+            parent = str(Path(name).parent)
+            self.assertTrue(parent == '.' or parent in directories, name)
+            if stat.S_ISDIR(mode):
+                directories.add(name)
+            else:
+                self.assertTrue(stat.S_ISREG(mode), name)
+                files.add(name)
+            offset = ((offset + 110 + namesize + 3) & ~3) + ((size + 3) & ~3)
+        self.assertTrue({'lib', 'lib/firmware', 'lib/firmware/apple',
+                         'lib/firmware/brcm'} <= directories)
+        self.assertIn('lib/firmware/apple/cal.bin', files)
         self.assertIn('initrd /android-1a2b3c4d/22.2/initrd.d/50-firmware.cpio\n', entry)
         self.assertEqual((r / 'boot/android-1a2b3c4d/22.2/initrd.d/50-firmware.cpio').read_bytes().lstrip(b'\0'), data)
         self.assertEqual((r / 'boot/android-1a2b3c4d/22.2/initrd').read_bytes(), b'usr/lib/modules/22.2/initrd')
