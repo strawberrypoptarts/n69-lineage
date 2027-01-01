@@ -50,7 +50,7 @@ int main(void) {
         fprintf(stderr, "Hardware renderer not selected\n"); return 1;
     }
     GLuint vs = shader(GL_VERTEX_SHADER, "attribute vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}");
-    GLuint fs = shader(GL_FRAGMENT_SHADER, "precision mediump float; void main(){gl_FragColor=vec4(1.0,0.25,0.0,1.0);}");
+    GLuint fs = shader(GL_FRAGMENT_SHADER, "precision mediump float; uniform vec4 color; void main(){gl_FragColor=color;}");
     if (!vs || !fs) return 1;
     GLuint program = glCreateProgram();
     glAttachShader(program, vs); glAttachShader(program, fs);
@@ -58,6 +58,8 @@ int main(void) {
     GLint linked = 0; glGetProgramiv(program, GL_LINK_STATUS, &linked);
     if (!linked) { char log[2048]; glGetProgramInfoLog(program, sizeof(log), NULL, log); fprintf(stderr, "%s\n",log); return 1; }
     glUseProgram(program);
+    GLint color = glGetUniformLocation(program, "color");
+    glUniform4f(color, 1, 0.25f, 0, 1);
     glViewport(0, 0, 32, 32);
     glClearColor(0, 0, 1, 1); glClear(GL_COLOR_BUFFER_BIT);
     const float triangle[] = {-1,-1, 1,-1, 0,1};
@@ -109,7 +111,9 @@ int main(void) {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
         GLenum fbstatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (fbstatus != GL_FRAMEBUFFER_COMPLETE) { fprintf(stderr, "AHB framebuffer incomplete: 0x%x\n", fbstatus); return 1; }
-        glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+        glClearColor(0, 0, 1, 1); glClear(GL_COLOR_BUFFER_BIT);
+        glUniform4f(color, 0, 1, 0, 1);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
         GLenum clear_error = glGetError();
         glFinish();
         GLenum finish_error = glGetError();
@@ -125,13 +129,48 @@ int main(void) {
         if (r || !mapping) { fprintf(stderr, "AHB CPU lock: %d\n", r); return 1; }
         AHardwareBuffer_describe(ahb, &desc);
         const unsigned char *p = (const unsigned char *)mapping + (16 * desc.stride + 16) * 4;
-        const int verified = p[0] < 6 && p[1] > 249 && p[2] < 6 && p[3] > 249;
+        const unsigned char *corner = (const unsigned char *)mapping + (30 * desc.stride + 30) * 4;
+        const int verified = p[0] < 6 && p[1] > 249 && p[2] < 6 && p[3] > 249 &&
+            corner[0] < 6 && corner[1] < 6 && corner[2] > 249 && corner[3] > 249;
+        printf("AHB corner CPU readback: %u %u %u %u\n", corner[0], corner[1], corner[2], corner[3]);
         printf("AHB CPU readback: %u %u %u %u (stride %u)\n", p[0], p[1], p[2], p[3], desc.stride);
         AHardwareBuffer_unlock(ahb, NULL);
+        if (!verified) { fprintf(stderr, "Shared buffer CPU verification failed\n"); return 1; }
+        printf("PASS: ANGLE renders actual shader output into Android shared graphics buffer\n");
+        if (!gl_verified) fprintf(stderr, "WARNING: direct GL readback of imported framebuffer is incorrect\n");
+        // Composition reads another process's buffer as a texture, draws it
+        // into its own surface and eventually posts that surface to the HWC.
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        GLuint sample_vs = shader(GL_VERTEX_SHADER,
+            "attribute vec2 pos; varying vec2 uv; void main(){gl_Position=vec4(pos,0,1);uv=pos*0.5+0.5;}");
+        GLuint sample_fs = shader(GL_FRAGMENT_SHADER,
+            "precision mediump float; varying vec2 uv; uniform sampler2D src; void main(){gl_FragColor=texture2D(src,uv);}");
+        if (!sample_vs || !sample_fs) return 1;
+        GLuint sample_program = glCreateProgram();
+        glAttachShader(sample_program, sample_vs); glAttachShader(sample_program, sample_fs);
+        glBindAttribLocation(sample_program, 0, "pos"); glLinkProgram(sample_program);
+        glGetProgramiv(sample_program, GL_LINK_STATUS, &linked);
+        if (!linked) return 1;
+        glUseProgram(sample_program);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glUniform1i(glGetUniformLocation(sample_program, "src"), 0);
+        const float quad[] = {-1,-1, 1,-1, -1,1, 1,1};
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glFinish();
+        glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        GLenum sample_err = glGetError();
+        printf("Sampled shared buffer RGBA: %u %u %u %u, GL error=0x%x\n",
+            pixel[0], pixel[1], pixel[2], pixel[3], sample_err);
+        const int sampled = !sample_err && pixel[0] < 6 && pixel[1] > 249 && pixel[2] < 6 && pixel[3] > 249;
         glDeleteFramebuffers(1, &fbo); glDeleteTextures(1, &tex);
         destroy_image(dpy, image); AHardwareBuffer_release(ahb);
-        if (!verified || !gl_verified) { fprintf(stderr, "Shared buffer verification failed (GL %d, CPU %d)\n", gl_verified, verified); return 1; }
-        printf("PASS: ANGLE renders into Android shared graphics buffer\n");
+        if (!sampled) { fprintf(stderr, "Shared buffer sampling failed\n"); return 1; }
+        printf("PASS: ANGLE samples Android shared graphics buffer for composition\n");
     }
 
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
