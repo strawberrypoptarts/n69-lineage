@@ -5,6 +5,8 @@ set -euo pipefail
 mesa="${1:?Mesa source directory}"
 git -C "$mesa" apply --check "$GITHUB_WORKSPACE/mesa/patches/0001-pvr-android-ahb.patch"
 git -C "$mesa" apply "$GITHUB_WORKSPACE/mesa/patches/0001-pvr-android-ahb.patch"
+git -C "$mesa" apply --check "$GITHUB_WORKSPACE/mesa/patches/0002-pvr-android-imported-cpu-mapping.patch"
+git -C "$mesa" apply "$GITHUB_WORKSPACE/mesa/patches/0002-pvr-android-imported-cpu-mapping.patch"
 python3 - "$mesa" <<'PY'
 from pathlib import Path
 import sys

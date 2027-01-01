@@ -1,0 +1,86 @@
+From: n69 port contributors
+Subject: [PATCH] pvr: map imported graphics buffers and constrain unsupported A9 stencil MSAA
+
+Android launcher icon copies and CPU readback fail with imported ADBE GEM buffers.
+Map the exporter dma-buf and report the real depth/stencil transfer limits.
+---
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
+@@ -555,17 +555,26 @@
+ 
+    assert(!bo->map);
+ 
+-   result = pvr_drm_get_bo_mmap_offset(drm_ws, drm_bo->handle, &offset);
+-   if (result != VK_SUCCESS)
+-      goto err_out;
+-
+-   result = pvr_mmap(addr,
+-                     bo->size,
+-                     PROT_READ | PROT_WRITE,
+-                     MAP_SHARED,
+-                     drm_ws->base.render_fd,
+-                     offset,
+-                     &map);
++   if (bo->is_imported) {
++      /* A PRIME import may have no PVR CPU-access flag, so the PVR GEM
++       * mmap ioctl rejects it. Android's ADBE gralloc owns these dma-bufs.
++       * Map the original exporter instead, as the Android CPU transfer
++       * path must access the same storage as the GPU. The mapping keeps
++       * a file reference; the temporary descriptor can be closed. */
++      int fd = -1;
++      result = pvr_drm_winsys_buffer_get_fd(bo, &fd);
++      if (result != VK_SUCCESS)
++         goto err_out;
++      result = pvr_mmap(addr, bo->size, PROT_READ | PROT_WRITE,
++                        MAP_SHARED, fd, 0, &map);
++      close(fd);
++   } else {
++      result = pvr_drm_get_bo_mmap_offset(drm_ws, drm_bo->handle, &offset);
++      if (result != VK_SUCCESS)
++         goto err_out;
++      result = pvr_mmap(addr, bo->size, PROT_READ | PROT_WRITE,
++                        MAP_SHARED, drm_ws->base.render_fd, offset, &map);
++   }
+    if (result != VK_SUCCESS)
+       goto err_out;
+ 
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -858,14 +858,18 @@
+ 
+       /* Note: update nir_shader_compiler_options.max_samples when changing this. */
+       .framebufferColorSampleCounts = sample_counts,
+-      .framebufferDepthSampleCounts = sample_counts,
+-      .framebufferStencilSampleCounts = sample_counts,
++      .framebufferDepthSampleCounts = PVR_HAS_FEATURE(dev_info, apple_g5p)
++         ? VK_SAMPLE_COUNT_1_BIT : sample_counts,
++      .framebufferStencilSampleCounts = PVR_HAS_FEATURE(dev_info, apple_g5p)
++         ? VK_SAMPLE_COUNT_1_BIT : sample_counts,
+       .framebufferNoAttachmentsSampleCounts = sample_counts,
+       .maxColorAttachments = (PVR_HAS_FEATURE(dev_info, apple_g5p) || PVR_HAS_FEATURE(dev_info, apple_g9p)) ? 8U : 4U, /* G5P: 5..8 compact UNORM8 targets (pvr_g5p_mrt.h); G9P: targets past 4 in memory */
+       .sampledImageColorSampleCounts = sample_counts,
+       .sampledImageIntegerSampleCounts = sample_counts,
+-      .sampledImageDepthSampleCounts = sample_counts,
+-      .sampledImageStencilSampleCounts = sample_counts,
++      .sampledImageDepthSampleCounts = PVR_HAS_FEATURE(dev_info, apple_g5p)
++         ? VK_SAMPLE_COUNT_1_BIT : sample_counts,
++      .sampledImageStencilSampleCounts = PVR_HAS_FEATURE(dev_info, apple_g5p)
++         ? VK_SAMPLE_COUNT_1_BIT : sample_counts,
+       .storageImageSampleCounts = VK_SAMPLE_COUNT_1_BIT, /* Requires shaderStorageImageMultisample */
+       .maxSampleMaskWords = 1U,
+       .timestampComputeAndGraphics = PVR_HAS_FEATURE(dev_info, apple_g9p),
+--- a/src/imagination/vulkan/pvr_formats.c
++++ b/src/imagination/vulkan/pvr_formats.c
+@@ -959,6 +959,12 @@
+       if (PVR_HAS_FEATURE(&pdevice->dev_info, apple_g4p) && !PVR_HAS_FEATURE(&pdevice->dev_info, apple_g3))
+          pImageFormatProperties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;
+    }
++
++   /* G5P cannot transfer multisampled depth/stencil planes yet. In Android
++    * these transfers are needed for Skia's stencil atlas, not optional. */
++   if (PVR_HAS_FEATURE(&pdevice->dev_info, apple_g5p) &&
++       vk_format_is_depth_or_stencil(info->format))
++      pImageFormatProperties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;
+ 
+    if (!(tiling_features2 & VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT ||
+          tiling_features2 & VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT)) {

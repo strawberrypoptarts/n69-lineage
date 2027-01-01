@@ -13,3 +13,14 @@ The same patch is applied by the full Android build and the standalone NDK
 GPU workflow, followed by our previously validated Clang and Android
 compatibility fixes. The NDK workflow makes only the device-test HAL;
 it never publishes a bootable image or changes the phone's default renderer.
+
+`patches/0002-pvr-android-imported-cpu-mapping.patch` addresses two observed
+Android UI problems. Gralloc's borrowed ADBE buffers cannot be CPU-mapped
+through PVR's GEM mmap operation; the kernel checks a PVR-specific CPU flag.
+Instead, obtain a temporary PRIME dma-buf descriptor for imported BOs and
+map the original exporter, closing the descriptor once mapped. Native PVR
+buffers keep their original mapping path. The A9's CPU transfer code also
+explicitly refuses multisampled depth/stencil planes; advertise single-sample
+depth/stencil at both Vulkan capability-query levels, leaving color MSAA
+available. This is a conservative limitation until real multisample
+transfers are implemented, not a claim of Vulkan conformance.

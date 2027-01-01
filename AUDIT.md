@@ -274,3 +274,31 @@ exception (`Volume external_primary not found`). A separate media.extractor
 crash in libcutils' memfd probe needs a narrowly scoped seccomp policy update
 for non-executable memfd creation, sizing, and seals, not disabled sandboxing.
 All three changes require new artifacts and actual phone verification.
+
+### Invisible icons and rescue reboot
+
+The launcher process (2452, RenderThread 2689) logged seven rejected
+120x120 icon copies into linear gralloc buffers padded to stride 128:
+`no CPU mapping of a tracked memory binding covers ...`. SystemUI and
+Settings also rejected CPU clears of imported scanout/window buffers.
+The pinned kernel's `pvr_gem_mmap()` checks the PVR-specific CPU access
+flag before delegating imported dma-bufs to their exporter. Use the
+imported object's original PRIME dma-buf for CPU mapping instead of the
+PVR mmap ioctl; existing GPU fences still order the CPU transfer commands.
+Do not change the kernel's native PVR allocation permissions.
+
+The captured logs also contain 380 refused 4-sample S8 stencil transfers.
+The A9 transfer implementation explicitly only supports one-sample
+stencil/depth planes, so narrow both Vulkan global and per-format depth/
+stencil sample capabilities. Color MSAA remains enabled. The regression
+smoke program now verifies every pixel of a 120x120 icon-like upload with
+padded stride, then renders and reads back the same buffer and samples it
+for composition; readback failure is no longer just a warning. The direct
+Vulkan smoke test checks depth/stencil sample capability reporting.
+
+After the user restarted the phone, Android reported `reboot,rescueparty`
+and a rescue boot count of 1. This supports repeated framework crash
+recovery rather than a confirmed kernel panic. The earlier RGB565 task
+snapshot fix remains necessary. No browser-specific kernel crash trace
+was recovered; these driver fixes still require a standalone on-device
+regression test and a rebuilt installer for full UI validation.

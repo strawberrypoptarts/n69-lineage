@@ -71,6 +71,7 @@ int main(int argc, char **argv) {
     printf("Vulkan instance created\n");
     LOAD_I(EnumeratePhysicalDevices);
     LOAD_I(GetPhysicalDeviceProperties);
+    LOAD_I(GetPhysicalDeviceImageFormatProperties);
     LOAD_I(GetPhysicalDeviceQueueFamilyProperties);
     LOAD_I(GetPhysicalDeviceMemoryProperties);
     LOAD_I(CreateDevice);
@@ -94,6 +95,23 @@ int main(int argc, char **argv) {
     }
     free(phys);
     if (!gpu) { fprintf(stderr, "No hardware GPU\n"); return 1; }
+    VkPhysicalDeviceProperties selected_props;
+    GetPhysicalDeviceProperties(gpu, &selected_props);
+    VkImageFormatProperties stencil_props;
+    CHECK(GetPhysicalDeviceImageFormatProperties(gpu, VK_FORMAT_S8_UINT,
+        VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, &stencil_props));
+    printf("Sample counts: color=0x%x depth=0x%x stencil=0x%x S8 format=0x%x\n",
+           selected_props.limits.framebufferColorSampleCounts,
+           selected_props.limits.framebufferDepthSampleCounts,
+           selected_props.limits.framebufferStencilSampleCounts, stencil_props.sampleCounts);
+    if (getenv("N69_TEST_SINGLE_SAMPLE_STENCIL") &&
+        (selected_props.limits.framebufferDepthSampleCounts != VK_SAMPLE_COUNT_1_BIT ||
+         selected_props.limits.framebufferStencilSampleCounts != VK_SAMPLE_COUNT_1_BIT ||
+         stencil_props.sampleCounts != VK_SAMPLE_COUNT_1_BIT)) {
+        fprintf(stderr, "Unsupported multisampled depth/stencil transfer still advertised\n"); return 1;
+    }
     uint32_t nq = 0;
     GetPhysicalDeviceQueueFamilyProperties(gpu, &nq, NULL);
     VkQueueFamilyProperties *qprops = calloc(nq, sizeof(*qprops));

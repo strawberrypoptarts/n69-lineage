@@ -89,7 +89,8 @@ int main(void) {
         if (!get_native || !create_image || !destroy_image || !image_texture) {
             fprintf(stderr, "AHardwareBuffer EGL entrypoints unavailable\n"); return 1;
         }
-        AHardwareBuffer_Desc desc = { .width = 32, .height = 32, .layers = 1,
+        // Match the Launcher3 icon size (and minigbm's padded stride).
+        AHardwareBuffer_Desc desc = { .width = 120, .height = 120, .layers = 1,
             .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
             .usage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
@@ -107,7 +108,43 @@ int main(void) {
         glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
         image_texture(GL_TEXTURE_2D, image);
         if (glGetError() != GL_NO_ERROR) { fprintf(stderr, "EGLImage texture import failed\n"); return 1; }
+        // Icon generation uploads pixels into an imported gralloc texture.
+        // Verify the CPU transfer really reached the same backing memory;
+        // otherwise a successful GL call can still produce invisible icons.
+        unsigned char *icon = malloc((size_t)desc.width * desc.height * 4);
+        if (!icon) return 1;
+        for (unsigned y = 0; y < desc.height; ++y) {
+            for (unsigned x = 0; x < desc.width; ++x) {
+                unsigned char *q = icon + ((size_t)y * desc.width + x) * 4;
+                q[0] = x < desc.width / 2 ? 255 : 0;
+                q[1] = y < desc.height / 2 ? 0 : 255;
+                q[2] = 64; q[3] = 255;
+            }
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, desc.width, desc.height,
+                       GL_RGBA, GL_UNSIGNED_BYTE, icon);
+        glFinish();
+        GLenum upload_error = glGetError();
+        void *upload_mapping = NULL;
+        r = AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN,
+                                 -1, NULL, &upload_mapping);
+        if (r || !upload_mapping) { fprintf(stderr, "Icon CPU lock: %d\n", r); free(icon); return 1; }
+        AHardwareBuffer_describe(ahb, &desc);
+        const unsigned char *upload = upload_mapping;
+        unsigned mismatched = 0;
+        for (unsigned y = 0; y < desc.height; ++y)
+            for (unsigned x = 0; x < desc.width; ++x)
+                mismatched += memcmp(upload + ((size_t)y * desc.stride + x) * 4,
+                                    icon + ((size_t)y * desc.width + x) * 4, 4) != 0;
+        AHardwareBuffer_unlock(ahb, NULL);
+        free(icon);
+        const int upload_verified = !upload_error && !mismatched;
+        printf("AHB icon upload: %u mismatched pixels, GL error 0x%x, stride %u\n",
+               mismatched, upload_error, desc.stride);
+        if (upload_verified) printf("PASS: CPU transfer writes every icon pixel into shared graphics buffer\n");
+        else fprintf(stderr, "FAIL: imported icon upload did not reach shared memory\n");
         glGenFramebuffers(1, &fbo); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glViewport(0, 0, desc.width, desc.height);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
         GLenum fbstatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (fbstatus != GL_FRAMEBUFFER_COMPLETE) { fprintf(stderr, "AHB framebuffer incomplete: 0x%x\n", fbstatus); return 1; }
@@ -118,7 +155,7 @@ int main(void) {
         glFinish();
         GLenum finish_error = glGetError();
         memset(pixel, 0xcd, sizeof(pixel));
-        glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        glReadPixels(desc.width / 2, desc.height / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
         GLenum read_error = glGetError();
         printf("AHB GL readback: %u %u %u %u; clear=0x%x finish=0x%x read=0x%x\n",
             pixel[0], pixel[1], pixel[2], pixel[3], clear_error, finish_error, read_error);
@@ -128,8 +165,8 @@ int main(void) {
         r = AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, &mapping);
         if (r || !mapping) { fprintf(stderr, "AHB CPU lock: %d\n", r); return 1; }
         AHardwareBuffer_describe(ahb, &desc);
-        const unsigned char *p = (const unsigned char *)mapping + (16 * desc.stride + 16) * 4;
-        const unsigned char *corner = (const unsigned char *)mapping + (30 * desc.stride + 30) * 4;
+        const unsigned char *p = (const unsigned char *)mapping + ((desc.height / 2) * desc.stride + desc.width / 2) * 4;
+        const unsigned char *corner = (const unsigned char *)mapping + ((desc.height - 2) * desc.stride + desc.width - 2) * 4;
         const int verified = p[0] < 6 && p[1] > 249 && p[2] < 6 && p[3] > 249 &&
             corner[0] < 6 && corner[1] < 6 && corner[2] > 249 && corner[3] > 249;
         printf("AHB corner CPU readback: %u %u %u %u\n", corner[0], corner[1], corner[2], corner[3]);
@@ -141,6 +178,7 @@ int main(void) {
         // Composition reads another process's buffer as a texture, draws it
         // into its own surface and eventually posts that surface to the HWC.
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, 32, 32);
         GLuint sample_vs = shader(GL_VERTEX_SHADER,
             "attribute vec2 pos; varying vec2 uv; void main(){gl_Position=vec4(pos,0,1);uv=pos*0.5+0.5;}");
         GLuint sample_fs = shader(GL_FRAGMENT_SHADER,
@@ -171,6 +209,7 @@ int main(void) {
         destroy_image(dpy, image); AHardwareBuffer_release(ahb);
         if (!sampled) { fprintf(stderr, "Shared buffer sampling failed\n"); return 1; }
         printf("PASS: ANGLE samples Android shared graphics buffer for composition\n");
+        if (!upload_verified || !gl_verified) return 1;
     }
 
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
