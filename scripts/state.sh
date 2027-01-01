@@ -80,8 +80,12 @@ _chunk)  # called by split --filter: chunk data on stdin, name in $2
 next)
   # $GITHUB_ENV only reaches later steps; save and next usually share one step.
   NEW_STATE_TAG=${NEW_STATE_TAG:-state-${DEVICE:?}-${GITHUB_RUN_ID:?}}
+  combined=()
+  if [[ -n ${GPU_RUN:-} ]]; then
+    combined=(-f gpu_run="$GPU_RUN" -f kernel_run="${KERNEL_RUN:?}")
+  fi
   gh workflow run android.yml --ref "$GITHUB_REF_NAME" -f goal="$GOAL" \
-    -f max_stages="$MAX_STAGES" -f stage="$(( STAGE + 1 ))" -f state_tag="$NEW_STATE_TAG"
+    -f max_stages="$MAX_STAGES" -f stage="$(( STAGE + 1 ))" -f state_tag="$NEW_STATE_TAG" "${combined[@]}"
   echo "Queued stage $(( STAGE + 1 ))"
   ;;
 

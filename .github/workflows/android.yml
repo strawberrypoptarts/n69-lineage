@@ -29,6 +29,12 @@ on:
         description: Rebuild and test the first stage using the existing stage-kernel (only when kernel source/config are unchanged)
         type: boolean
         default: false
+      gpu_run:
+        description: Optional tested PowerVR HAL run; publish a separate GPU installer after images succeed
+        default: ""
+      kernel_run:
+        description: Optional matching kernel workflow run to wait for before publishing the GPU installer
+        default: ""
 permissions:
   contents: write   # temporary state releases
   actions: write    # start the next job
@@ -49,6 +55,8 @@ jobs:
       STAGE: ${{ inputs.stage }}
       STATE_TAG: ${{ inputs.state_tag }}
       STATE_REPO: ${{ inputs.state_repo }}
+      GPU_RUN: ${{ inputs.gpu_run }}
+      KERNEL_RUN: ${{ inputs.kernel_run }}
       SRC: /build/src
       OUT_DIR: /build/src/out
       SOONG_NINJA: ninja          # resuming relies on ninja's mtime checks
@@ -61,6 +69,11 @@ jobs:
         run: |
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           (( STAGE <= MAX_STAGES )) || { echo "::error::Not finished after $MAX_STAGES jobs"; exit 1; }
+          if [[ -n "$GPU_RUN" || -n "$KERNEL_RUN" ]]; then
+            [[ "$GOAL" == images && "$GPU_RUN" =~ ^[0-9]+$ && "$KERNEL_RUN" =~ ^[0-9]+$ ]] || {
+              echo "::error::Combined installer requires images goal and numeric GPU/kernel run IDs"; exit 1;
+            }
+          fi
           case $GOAL in
             check)  echo "TARGETS=nothing" ;;
             parts)  echo "TARGETS=init servicemanager hwservicemanager surfaceflinger" ;;
@@ -216,10 +229,16 @@ jobs:
           find "$SRC" -mindepth 1 -maxdepth 1 ! -name out -exec rm -rf {} +
           bash scripts/state.sh save
           echo "::notice::Resume with stage=$STAGE state_tag=state-$DEVICE-$GITHUB_RUN_ID"
-      - name: Queue the installer
+      - name: Queue the stable installer
         continue-on-error: true
-        if: steps.build.outputs.result == 'done' && inputs.goal == 'images' && success()
+        if: steps.build.outputs.result == 'done' && inputs.goal == 'images' && inputs.gpu_run == '' && success()
         run: gh workflow run installer.yml --ref "$GITHUB_REF_NAME"
+      - name: Wait for tested matching kernel and queue only the experimental GPU installer
+        if: steps.build.outputs.result == 'done' && inputs.goal == 'images' && inputs.gpu_run != '' && success()
+        run: |
+          gh run watch "$GPU_RUN" --exit-status --interval 10
+          gh run watch "$KERNEL_RUN" --exit-status --interval 15
+          gh workflow run gpu-installer.yml --ref "$GITHUB_REF_NAME" -f gpu_run="$GPU_RUN"
       # A later change then rebuilds only what it touches: run "images" with this state_tag.
       - name: Keep the finished out/
         if: steps.build.outputs.result == 'done' && inputs.goal == 'images'
