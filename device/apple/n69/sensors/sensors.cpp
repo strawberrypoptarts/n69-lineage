@@ -14,7 +14,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <math.h>
+#include <cmath>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +50,7 @@ struct Chip {
 //   aop_accel: diag(1, 1, -1)   aop_gyro: diag(1, 1, 1)
 constexpr Chip kChips[] = {
     {"in_accel", 0.000149637f, {1, 1, -1}},
-    {"in_anglvel", 0.000266314f, {1, 1, 1}},
+    {"in_anglvel", 2.66315965e-7f, {1, 1, 1}},
 };
 constexpr int kCount = 2;
 
@@ -66,7 +66,7 @@ const sensor_t kSensors[kCount] = {
     {
         .name = "AOP gyroscope", .vendor = "Apple", .version = 1,
         .handle = 1, .type = SENSOR_TYPE_GYROSCOPE,
-        .maxRange = 34.9f, .resolution = 0.00027f, .power = 6.0f,
+        .maxRange = 34.9f, .resolution = 2.66315965e-7f, .power = 6.0f,
         .minDelay = 1000000 / kMaxHz, .fifoReservedEventCount = 0, .fifoMaxEventCount = 0,
         .stringType = SENSOR_STRING_TYPE_GYROSCOPE, .requiredPermission = "",
         .maxDelay = 1000000, .flags = SENSOR_FLAG_CONTINUOUS_MODE, .reserved = {},
@@ -160,8 +160,16 @@ bool set_up(int i, Sensor* s) {
     put(s->dir + "/buffer/enable", "0");
     // The scale is shared by the type; fall back to the AOP's known constant if the
     // attribute cannot be read as a number.
-    s->scale = atof(get(s->dir + "/" + channel + "_x_scale").c_str());
-    if (!(s->scale > 0)) s->scale = chip.scale_default;
+    // The pinned IIO drivers use info_mask_shared_by_type, so the attribute
+    // is in_accel_scale or in_anglvel_scale, not the per-axis _x_scale.
+    std::string raw_scale = get(s->dir + "/" + channel + "_scale");
+    if (raw_scale.empty()) raw_scale = get(s->dir + "/" + channel + "_x_scale");
+    char* end = nullptr;
+    s->scale = strtof(raw_scale.c_str(), &end);
+    if (end == raw_scale.c_str() || *end != '\0' ||
+        !std::isfinite(s->scale) || s->scale <= 0) {
+        s->scale = chip.scale_default;
+    }
     bool ok = put(s->dir + "/current_timestamp_clock", "boottime");  // Android's own clock
     for (const char* axis : {"_x_en", "_y_en", "_z_en"}) ok &= put(scan + channel + axis, "1");
     ok &= put(scan + "in_timestamp_en", "1");
@@ -182,7 +190,7 @@ bool stop(Sensor* s) {
 bool start(int i, Sensor* s) {
     (void)i;
     // The AOP firmware samples at the rate written here (1 to 100 Hz)
-    put(s->dir + "/sampling_frequency", std::to_string(s->hz));
+    if (!put(s->dir + "/sampling_frequency", std::to_string(s->hz))) return false;
     return put(s->dir + "/buffer/enable", "1");
 }
 
@@ -193,11 +201,12 @@ int activate(sensors_poll_device_t* d, int handle, int enabled) {
     Sensor* s = &dev->sensor[handle];
     if (s->on == !!enabled) return 0;
     if (!enabled) {
+        if (!stop(s)) return -EIO;
         s->on = false;
-        return stop(s) ? 0 : -EIO;
+    } else {
+        if (!set_up(handle, s) || !start(handle, s)) return -EIO;
+        s->on = true;
     }
-    if (!set_up(handle, s) || !start(handle, s)) return -EIO;
-    s->on = true;
     const uint64_t one = 1;
     if (write(dev->wake, &one, sizeof(one)) < 0) ALOGE("wake: %s", strerror(errno));
     return 0;
@@ -206,15 +215,28 @@ int activate(sensors_poll_device_t* d, int handle, int enabled) {
 int batch(sensors_poll_device_1* d, int handle, int, int64_t period_ns, int64_t) {
     Device* dev = dev_of(d);
     if (handle < 0 || handle >= kCount || period_ns < 0) return -EINVAL;
-    const int hz = period_ns ? std::clamp<int64_t>((1000000000LL + period_ns - 1) / period_ns, 1, kMaxHz) : kMaxHz;
+    // ceil(1e9 / period) without overflowing on a very large int64 period.
+    const int hz = period_ns
+            ? std::clamp<int64_t>(1 + 999999999LL / period_ns, 1, kMaxHz)
+            : kMaxHz;
     std::lock_guard<std::mutex> guard(dev->lock);
     Sensor* s = &dev->sensor[handle];
     if (s->hz == hz) return 0;
+    if (!s->on) {
+        s->hz = hz;
+        return 0;
+    }
+    if (!stop(s)) return -EIO;
     s->hz = hz;
-    if (!s->on) return 0;
-    stop(s);
     s->on = start(handle, s);
+    const uint64_t one = 1;
+    if (write(dev->wake, &one, sizeof(one)) < 0) ALOGE("wake: %s", strerror(errno));
     return s->on ? 0 : -EIO;
+}
+
+// Required by the legacy HAL ABI even though the Android 15 HIDL wrapper uses batch().
+int set_delay(sensors_poll_device_t* d, int handle, int64_t period_ns) {
+    return batch(reinterpret_cast<sensors_poll_device_1*>(d), handle, 0, period_ns, 0);
 }
 
 int flush(sensors_poll_device_1* d, int handle) {
@@ -312,6 +334,7 @@ int open_device(const hw_module_t* module, const char* name, hw_device_t** devic
     dev->hw.common.module = const_cast<hw_module_t*>(module);
     dev->hw.common.close = close_device;
     dev->hw.activate = activate;
+    dev->hw.setDelay = set_delay;
     dev->hw.batch = batch;
     dev->hw.flush = flush;
     dev->hw.poll = poll_events;

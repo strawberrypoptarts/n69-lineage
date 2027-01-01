@@ -132,6 +132,11 @@ def pack(image, ranges, target):
             left = count * BLOCK
             while left:
                 b = i.read(min(4 << 20, left))
+                if not b:
+                    z.stdin.close()
+                    z.terminate()
+                    z.wait()
+                    raise ValueError(f'{image}: short read while packing block {first}')
                 z.stdin.write(b)
                 left -= len(b)
         z.stdin.close()

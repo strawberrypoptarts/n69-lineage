@@ -138,9 +138,10 @@ static void keep_log(const char *dir)
 		return;
 	}
 	setsid();
-	if ((fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC)) >= 0 &&
-	    write(fd, "-1000", 5) == 5)
+	if ((fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC)) >= 0) {
+		(void)write(fd, "-1000", 5);
 		close(fd);
+	}
 	/* A crash loop must not fill the flash. */
 	while (total < 32 << 20) {
 		ssize_t n = read(in, rec, sizeof(rec));
@@ -314,7 +315,7 @@ static int over(const char *path, const struct stat *st, int type, struct FTW *f
 int main(void)
 {
 	static char cmdline[4096];
-	char root[128] = "/dev/nvme0n1p4", dir[128] = "/android", dev[300], path[256], t[32];
+	char root[128] = "", dir[128] = "/android", dev[300], path[256], t[32];
 	gid_t groups[] = { AID_READPROC };
 	struct timespec now;
 	struct stat st;
@@ -338,6 +339,10 @@ int main(void)
 		die("/proc/cmdline");
 	close(fd);
 	arg(cmdline, "root=", root, sizeof(root));
+	if (!root[0]) {
+		errno = EINVAL;
+		die("missing root= boot argument");
+	}
 	arg(cmdline, "n69.dir=", dir, sizeof(dir));
 
 	/* The flash's maps take a few seconds to load. */

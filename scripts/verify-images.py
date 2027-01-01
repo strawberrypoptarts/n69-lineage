@@ -79,6 +79,8 @@ def elf_loads(data):
         at = phoff + i * phentsize
         p_type, _flags, _off, _vaddr, _paddr, _filesz, _memsz, p_align = struct.unpack_from('<IIQQQQQQ', data, at)
         if p_type == 1:  # PT_LOAD
+            if _off % PAGE != _vaddr % PAGE:
+                raise AssertionError('PT_LOAD file offset and virtual address are not congruent modulo 16 KB')
             aligns.append(p_align)
     if not aligns:
         raise AssertionError('no PT_LOAD segments')
@@ -267,6 +269,12 @@ def main():
     for image in (a.system, a.vendor):
         if not image.is_file() or image.stat().st_size == 0:
             sys.exit(f'{image}: not an image file')
+    fsck = tool('e2fsck', 'E2FSCK')
+    for image in (a.system, a.vendor):
+        check = subprocess.run([fsck, '-fn', str(image)], capture_output=True, text=True)
+        if check.returncode:
+            raise AssertionError(f'{image}: e2fsck failed ({check.returncode})\n{check.stdout}\n{check.stderr}')
+        print(f'  {image.name}: clean ext4 filesystem (read-only e2fsck)')
     with tempfile.TemporaryDirectory(prefix='verify-images-') as tmp:
         images = Images(tmp)
         print(f'Checking {a.system.name} and {a.vendor.name}')

@@ -13,7 +13,7 @@ import json, subprocess, sys
 m = json.load(open(sys.argv[1] + '/root.map.json'))
 z = subprocess.Popen(['zstd', '-dc', '--long=27', sys.argv[1] + '/root.blocks.zst'], stdout=subprocess.PIPE)
 with open(sys.argv[2], 'wb') as f:
-    f.truncate(4 << 30)
+    f.truncate(max(4 << 30, m["blocks"] * m["block_size"]))
     for first, count in m['ranges']:
         f.seek(first * m['block_size'])
         left = count * m['block_size']

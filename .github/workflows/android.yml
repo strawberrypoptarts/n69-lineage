@@ -93,6 +93,7 @@ jobs:
           bash scripts/state.sh save
           echo "::notice::Resume with stage=$STAGE state_tag=state-$DEVICE-$GITHUB_RUN_ID"
       - name: Collect images
+        id: collect
         if: steps.build.outputs.result == 'done' && inputs.goal == 'images'
         run: |
           mkdir images; cd images
@@ -116,9 +117,19 @@ jobs:
           for i in system vendor; do zstd -q -T0 -12 --rm $i.img; done
           zstd -t *.zst
           sha256sum *.zst | tee SHA256SUMS
-      - if: steps.build.outputs.result == 'done' && inputs.goal == 'images'
+      - name: Publish images
+        id: publish
+        if: steps.build.outputs.result == 'done' && inputs.goal == 'images'
         run: bash scripts/publish-stage.sh stage-images images/*
+      - name: Save out/ after image collection or publication fails
+        if: failure() && steps.build.outputs.result == 'done' && inputs.goal == 'images' && (steps.collect.outcome == 'failure' || steps.publish.outcome == 'failure')
+        run: |
+          rm -rf images
+          find "$SRC" -mindepth 1 -maxdepth 1 ! -name out -exec rm -rf {} +
+          bash scripts/state.sh save
+          echo "::notice::Resume with stage=$STAGE state_tag=state-$DEVICE-$GITHUB_RUN_ID"
       - name: Queue the installer
+        continue-on-error: true
         if: steps.build.outputs.result == 'done' && inputs.goal == 'images' && success()
         run: gh workflow run installer.yml --ref "$GITHUB_REF_NAME"
       # A later change then rebuilds only what it touches: run "images" with this state_tag.
