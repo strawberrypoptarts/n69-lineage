@@ -160,6 +160,7 @@ def main():
     g.add_argument('--layer', type=Path)
     a.add_argument('--url')
     a.add_argument('--build', default='local', help='what the app calls this build')
+    a.add_argument('--name', help='optional distinct installer display name')
     o = a.parse_args()
     p = tuxidroid.port(o.board)
     tuxidroid.check(o.folder, o.board)
@@ -199,7 +200,7 @@ def main():
     manifest.write_text(f'''schema = 3
 kind = "orchard.install"
 distro = "android"
-name = {json.dumps(title(p))}
+name = {json.dumps(o.name or title(p))}
 version = {json.dumps(o.build)}
 architecture = {json.dumps(root_arch)}
 cmdline = {json.dumps('rootwait ' + p['boot']['options'])}

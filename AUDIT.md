@@ -220,3 +220,33 @@ index helper; the multiview callback takes a mutable local copy as its
 void* context. No diagnostics were suppressed. The Bionic threading
 fix and new Android native-buffer code both compiled. Final linking and
 on-device operation remain unverified.
+
+### Reference-port integration and on-device PowerVR tests
+
+Reviewed `imusingwinxp-ops/iPhone-SE-Android15` at
+`8ce94167f1de238e21121ecc227c7afb3e3c7a81` and `vgs499p/n41-lineage`.
+The SE reference's MIT-licensed native-buffer patch applies to the pinned
+Mesa revision; see `mesa/README.md` for attribution. The n41 A6/SGX kernel,
+32-bit userspace, HWC and peripherals are not interchangeable with n69.
+The n41 launcher/wificond workarounds did not match the working n69 launcher
+and Wi-Fi; Android 15 already posts overlay changes to a handler and has
+the lmkd pidfd EPOLLHUP handling. No redundant framework changes were made.
+
+Standalone NDK run 53187147737 produced an AArch64, 16 KiB-aligned
+PowerVR Vulkan HAL. On the iPhone SE, direct Vulkan compute, ANGLE ES 3.1
+triangle rendering, shader rendering into a gralloc AHardwareBuffer,
+CPU inspection of that shared buffer, and sampling it back into an ANGLE
+framebuffer all passed (composition test from run 53187995167).
+Direct glReadPixels from the imported framebuffer still returned stale
+pixels; the driver is not Vulkan-conformant. Full Android framework rendering
+and presentation remain to be tested with the driver in the vendor namespace.
+
+The GPU test installer changes only a copy of the existing staged vendor
+filesystem, retaining the working system/kernel. It selects PowerVR instead
+of the SwiftShader APEX, includes the compiled mono ALSA HAL correction, and
+configures a 2 GiB logical zram device with swappiness 150 before zygote.
+Audio playback and the new zram configuration require on-device verification.
+The existing stable installer remains available and is not republished by
+this workflow. Repacking an image does not test real device boot; do not
+promote the experimental installer until normal UI, GPU, audio and swap
+checks pass.
