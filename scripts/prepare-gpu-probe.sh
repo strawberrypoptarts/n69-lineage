@@ -43,6 +43,20 @@ s = p.read_text()
 old = '#if DETECT_OS_LINUX && !defined(__GLIBC__)'
 assert s.count(old) == 1
 p.write_text(s.replace(old, '#if DETECT_OS_LINUX && !DETECT_OS_ANDROID && !defined(__GLIBC__)'))
+# Clang rejects const-discarding pointer conversions in two Orchard GPU
+# paths. Preserve read-only NIR access and use a correctly typed callback
+# context, rather than suppressing the compiler diagnostics.
+p = root / 'src/imagination/g5p/g5p_texel_backend.h'
+s = p.read_text()
+old = '   nir_deref_instr *d = nir_get_tex_deref(t, nir_tex_src_texture_deref);'
+assert s.count(old) == 1
+p.write_text(s.replace(old, '''   const int idx = nir_tex_instr_src_index(t, nir_tex_src_texture_deref);
+   const nir_deref_instr *d = idx < 0 ? NULL : nir_src_as_deref(t->src[idx].src);'''))
+p = root / 'src/imagination/vulkan/pvr_arch_g9p_gfx.c'
+s = p.read_text()
+old = '            const unsigned zero = 0;'
+assert s.count(old) == 1
+p.write_text(s.replace(old, '            unsigned zero = 0;'))
 p = root / 'src/imagination/vulkan/pvr_wsi.c'
 s = p.read_text()
 old = '   /* The Apple PowerVR devices (A7 to A10)'

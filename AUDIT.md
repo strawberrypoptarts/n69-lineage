@@ -211,3 +211,12 @@ pthread_setattr_default_np on Bionic. Restrict that workaround to non-Android
 Linux. The next build uses Ninja keep-going mode to report independent errors
 in one run, uploads Mesa diagnostics on failure, and caches the validated
 native generators separately from the Android build outcome.
+
+Run 53173582742 compiled 688 of 692 Meson/Ninja steps and reported just
+two independent errors, both const-discarding pointer conversions in
+the pinned Orchard source: g5p_texel_backend.h and pvr_arch_g9p_gfx.c.
+The NIR texture access is now read-only through the const-aware source
+index helper; the multiview callback takes a mutable local copy as its
+void* context. No diagnostics were suppressed. The Bionic threading
+fix and new Android native-buffer code both compiled. Final linking and
+on-device operation remain unverified.

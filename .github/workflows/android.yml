@@ -155,6 +155,8 @@ jobs:
             /build/src/out/error.log
             /build/src/out/target/product/n69/obj/MESON_MESA3D/build/meson-logs/
             /build/src/out/target/product/n69/obj/MESON_MESA3D/build/compile_commands.json
+            /build/src/out/target/product/n69/obj/MESON_MESA3D/build/build.ninja
+            /build/src/out/target/product/n69/obj/MESON_MESA3D_GEN/aosp_cross
           if-no-files-found: warn
           retention-days: 7
       - name: Check experimental HAL ELF and Android loader symbol
