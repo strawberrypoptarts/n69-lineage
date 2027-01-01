@@ -139,7 +139,8 @@ static void keep_log(const char *dir)
 	}
 	setsid();
 	if ((fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC)) >= 0) {
-		(void)write(fd, "-1000", 5);
+		if (write(fd, "-1000", 5) != 5)
+			say("could not set boot logger oom_score_adj\n");
 		close(fd);
 	}
 	/* A crash loop must not fill the flash. */
