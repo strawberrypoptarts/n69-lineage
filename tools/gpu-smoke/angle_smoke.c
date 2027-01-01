@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Tests the system EGL/ANGLE stack with the isolated Vulkan HAL redirect.
+#include <dlfcn.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
@@ -46,8 +47,11 @@ int main(void) {
     const char *renderer = (const char *)glGetString(GL_RENDERER);
     printf("GL_VENDOR: %s\nGL_RENDERER: %s\nGL_VERSION: %s\n",
         glGetString(GL_VENDOR), renderer, glGetString(GL_VERSION));
-    if (getenv("N69_TEST_VULKAN_HAL") && (!renderer || !strstr(renderer, "PowerVR"))) {
-        fprintf(stderr, "Hardware renderer not selected\n"); return 1;
+    if (getenv("N69_TEST_VULKAN_HAL")) {
+        int (*selected)(void) = (int (*)(void))dlsym(RTLD_DEFAULT, "n69_test_hal_selected");
+        if (!selected || !selected() || !renderer || !strstr(renderer, "PowerVR")) {
+            fprintf(stderr, "Requested test HAL was not selected\n"); return 1;
+        }
     }
     GLuint vs = shader(GL_VERTEX_SHADER, "attribute vec2 pos; void main(){gl_Position=vec4(pos,0.0,1.0);}");
     GLuint fs = shader(GL_FRAGMENT_SHADER, "precision mediump float; uniform vec4 color; void main(){gl_FragColor=color;}");

@@ -1,0 +1,29 @@
+From: n69 port contributors
+Subject: [PATCH] pvr: constrain final G5P depth/stencil MSAA limits
+
+The G5P-specific capability hook overwrites the generic Vulkan limits.
+Keep its reported framebuffer and image capabilities consistent.
+---
+--- a/src/imagination/vulkan/pvr_g5p_image.c
++++ b/src/imagination/vulkan/pvr_g5p_image.c
+@@ -331,8 +331,9 @@
+                                     : pvr_g5p_msaa_sample_counts();
+ 
+    p->framebufferColorSampleCounts = fb;
+-   p->framebufferDepthSampleCounts = fb;
+-   p->framebufferStencilSampleCounts = fb;
++   /* The A9 CPU transfer path only supports single-sampled depth/stencil. */
++   p->framebufferDepthSampleCounts = VK_SAMPLE_COUNT_1_BIT;
++   p->framebufferStencilSampleCounts = VK_SAMPLE_COUNT_1_BIT;
+    p->framebufferNoAttachmentsSampleCounts = fb;
+    p->framebufferIntegerColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
+    /* 4-sample colour images are sampled (texelFetch of a 2D multisample texture,
+@@ -360,7 +361,7 @@
+     * attachments have no limit of their own and do not change the 4x layout. Multisample subpass
+     * reads stay refused by the compiler (tex_shape_refusal()). */
+    const VkImageUsageFlags read = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
+-   const bool format_ok = pvr_g5p_ds_format(info->format) || pvr_g5p_msaa_format_ok(info->format);
++   const bool format_ok = pvr_g5p_msaa_format_ok(info->format);
+    /* a 4-sample colour attachment may also be sampled (its view is the 2Wx2H twiddled texture of
+     * its samples, pvr_arch_g5p_tex.c); sampled depth/stencil and storage images stay 1x */
+    const VkImageUsageFlags colour_read = vk_format_is_color(info->format) ? VK_IMAGE_USAGE_SAMPLED_BIT : 0;
