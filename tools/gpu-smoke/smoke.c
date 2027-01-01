@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MIT
+// Direct Android Vulkan HAL smoke test. No changes to device Vulkan properties
+// or to the installed system renderer. ABI layout from AOSP hardware.h and
+// hwvulkan.h (64-bit). Vulkan calls go directly to the selected HAL.
+#include <vulkan/vulkan.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dlfcn.h>
+
+struct hw_module;
+struct hw_device;
+struct hw_methods {
+    int (*open)(const struct hw_module *, const char *, struct hw_device **);
+};
+struct hw_module {
+    uint32_t tag;
+    uint16_t module_api_version, hal_api_version;
+    const char *id, *name, *author;
+    struct hw_methods *methods;
+    void *dso;
+    uint64_t reserved[25];
+};
+struct hw_device {
+    uint32_t tag, version;
+    struct hw_module *module;
+    uint64_t reserved[12];
+    int (*close)(struct hw_device *);
+};
+struct vk_hal {
+    struct hw_device common;
+    PFN_vkEnumerateInstanceExtensionProperties EnumerateInstanceExtensionProperties;
+    PFN_vkCreateInstance CreateInstance;
+    PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
+};
+_Static_assert(sizeof(struct hw_module) == 248, "HAL module ABI");
+_Static_assert(sizeof(struct hw_device) == 120, "HAL device ABI");
+_Static_assert(offsetof(struct vk_hal, GetInstanceProcAddr) == 136, "Vulkan HAL ABI");
+
+#define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
+    fprintf(stderr, "%s => VkResult %d\n", #call, (int)r); return 1; } } while (0)
+#define LOAD_I(name) PFN_vk##name name = (PFN_vk##name)hal->GetInstanceProcAddr(instance, "vk" #name); \
+    if (!name) { fprintf(stderr, "Missing vk%s\n", #name); return 1; }
+#define LOAD_D(name) PFN_vk##name name = (PFN_vk##name)GetDeviceProcAddr(device, "vk" #name); \
+    if (!name) { fprintf(stderr, "Missing vk%s\n", #name); return 1; }
+
+int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    if (argc != 2) { fprintf(stderr, "Usage: %s /path/to/vulkan.hal.so\n", argv[0]); return 2; }
+    void *so = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    if (!so) { fprintf(stderr, "dlopen: %s\n", dlerror()); return 1; }
+    struct hw_module *module = dlsym(so, "HMI");
+    if (!module || !module->id || strcmp(module->id, "vulkan") || !module->methods) {
+        fprintf(stderr, "Invalid Vulkan HAL\n"); return 1;
+    }
+    module->dso = so;
+    printf("HAL loaded: %s\n", module->name);
+    struct hw_device *raw = NULL;
+    if (module->methods->open(module, "vk0", &raw) || !raw) { fprintf(stderr, "HAL open failed\n"); return 1; }
+    struct vk_hal *hal = (struct vk_hal *)raw;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkApplicationInfo app = {
+        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        .pApplicationName = "n69-direct-pvr-smoke",
+        .apiVersion = VK_API_VERSION_1_0,
+    };
+    VkInstanceCreateInfo ici = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
+    CHECK(hal->CreateInstance(&ici, NULL, &instance));
+    printf("Vulkan instance created\n");
+    LOAD_I(EnumeratePhysicalDevices);
+    LOAD_I(GetPhysicalDeviceProperties);
+    LOAD_I(GetPhysicalDeviceQueueFamilyProperties);
+    LOAD_I(GetPhysicalDeviceMemoryProperties);
+    LOAD_I(CreateDevice);
+    LOAD_I(GetDeviceProcAddr);
+    LOAD_I(DestroyInstance);
+    uint32_t count = 0;
+    CHECK(EnumeratePhysicalDevices(instance, &count, NULL));
+    printf("Physical devices: %u\n", count);
+    if (!count) return 1;
+    VkPhysicalDevice *phys = calloc(count, sizeof(*phys));
+    if (!phys) return 1;
+    CHECK(EnumeratePhysicalDevices(instance, &count, phys));
+    VkPhysicalDevice gpu = VK_NULL_HANDLE;
+    for (uint32_t i = 0; i < count; i++) {
+        VkPhysicalDeviceProperties props;
+        GetPhysicalDeviceProperties(phys[i], &props);
+        printf("GPU: %s vendor=%04x device=%04x type=%u API=%u.%u.%u\n",
+            props.deviceName, props.vendorID, props.deviceID, props.deviceType,
+            VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion), VK_VERSION_PATCH(props.apiVersion));
+        if (!gpu && props.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU) gpu = phys[i];
+    }
+    free(phys);
+    if (!gpu) { fprintf(stderr, "No hardware GPU\n"); return 1; }
+    uint32_t nq = 0;
+    GetPhysicalDeviceQueueFamilyProperties(gpu, &nq, NULL);
+    VkQueueFamilyProperties *qprops = calloc(nq, sizeof(*qprops));
+    if (!qprops) return 1;
+    GetPhysicalDeviceQueueFamilyProperties(gpu, &nq, qprops);
+    uint32_t family = UINT32_MAX;
+    for (uint32_t i = 0; i < nq; i++)
+        if (qprops[i].queueCount && (qprops[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) { family = i; break; }
+    free(qprops);
+    if (family == UINT32_MAX) { fprintf(stderr, "No graphics queue\n"); return 1; }
+    float priority = 1.0f;
+    VkDeviceQueueCreateInfo qci = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
+    VkDeviceCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci};
+    VkDevice device = VK_NULL_HANDLE;
+    CHECK(CreateDevice(gpu, &dci, NULL, &device));
+    printf("Logical device created\n");
+    LOAD_D(GetDeviceQueue); LOAD_D(CreateBuffer); LOAD_D(GetBufferMemoryRequirements);
+    LOAD_D(AllocateMemory); LOAD_D(BindBufferMemory); LOAD_D(MapMemory);
+    LOAD_D(FlushMappedMemoryRanges); LOAD_D(InvalidateMappedMemoryRanges);
+    LOAD_D(CreateCommandPool); LOAD_D(AllocateCommandBuffers); LOAD_D(BeginCommandBuffer);
+    LOAD_D(CmdFillBuffer); LOAD_D(CmdPipelineBarrier); LOAD_D(EndCommandBuffer); LOAD_D(CreateFence);
+    LOAD_D(QueueSubmit); LOAD_D(WaitForFences); LOAD_D(DestroyFence);
+    LOAD_D(DestroyCommandPool); LOAD_D(UnmapMemory); LOAD_D(DestroyBuffer);
+    LOAD_D(FreeMemory); LOAD_D(DestroyDevice);
+    VkQueue queue;
+    GetDeviceQueue(device, family, 0, &queue);
+    VkBuffer buffer;
+    VkBufferCreateInfo bci = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 16384,
+        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
+    CHECK(CreateBuffer(device, &bci, NULL, &buffer));
+    VkMemoryRequirements req;
+    GetBufferMemoryRequirements(device, buffer, &req);
+    VkPhysicalDeviceMemoryProperties mp;
+    GetPhysicalDeviceMemoryProperties(gpu, &mp);
+    uint32_t type = UINT32_MAX;
+    for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
+        if ((req.memoryTypeBits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) { type = i; break; }
+    if (type == UINT32_MAX) { fprintf(stderr, "No host-visible memory\n"); return 1; }
+    VkMemoryAllocateInfo mai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = type};
+    VkDeviceMemory memory;
+    CHECK(AllocateMemory(device, &mai, NULL, &memory));
+    CHECK(BindBufferMemory(device, buffer, memory, 0));
+    uint32_t *map = NULL;
+    CHECK(MapMemory(device, memory, 0, VK_WHOLE_SIZE, 0, (void **)&map));
+    memset(map, 0, 16384);
+    VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, .memory = memory, .offset = 0, .size = VK_WHOLE_SIZE};
+    CHECK(FlushMappedMemoryRanges(device, 1, &range));
+    VkCommandPool pool;
+    VkCommandPoolCreateInfo pci = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = family};
+    CHECK(CreateCommandPool(device, &pci, NULL, &pool));
+    VkCommandBuffer cmd;
+    VkCommandBufferAllocateInfo cai = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+    CHECK(AllocateCommandBuffers(device, &cai, &cmd));
+    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    CHECK(BeginCommandBuffer(cmd, &bi));
+    const uint32_t pattern = 0xa9c0ffee;
+    CmdFillBuffer(cmd, buffer, 0, 16384, pattern);
+    VkMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &barrier, 0, NULL, 0, NULL);
+    CHECK(EndCommandBuffer(cmd));
+    VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VkFence fence;
+    CHECK(CreateFence(device, &fci, NULL, &fence));
+    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd};
+    printf("Submitting transfer to hardware queue\n");
+    CHECK(QueueSubmit(queue, 1, &submit, fence));
+    CHECK(WaitForFences(device, 1, &fence, VK_TRUE, UINT64_C(5000000000)));
+    CHECK(InvalidateMappedMemoryRanges(device, 1, &range));
+    for (uint32_t i = 0; i < 4096; i++)
+        if (map[i] != pattern) { fprintf(stderr, "GPU data mismatch at %u: %08x\n", i, map[i]); return 1; }
+    printf("PASS: hardware queue fill, 4096 verified words\n");
+    DestroyFence(device, fence, NULL);
+    DestroyCommandPool(device, pool, NULL);
+    UnmapMemory(device, memory);
+    DestroyBuffer(device, buffer, NULL);
+    FreeMemory(device, memory, NULL);
+    DestroyDevice(device, NULL);
+    DestroyInstance(instance, NULL);
+    raw->close(raw);
+    dlclose(so);
+    return 0;
+}

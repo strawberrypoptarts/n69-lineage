@@ -1,0 +1,26 @@
+name: Android GPU smoke utility
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile standalone AArch64 Android HAL test
+        run: |
+          ndk="${ANDROID_NDK_LATEST_HOME:-}"
+          if [[ ! -d "$ndk" ]]; then
+            ndk="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          clang="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang"
+          "$clang" -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 \
+            tools/gpu-smoke/smoke.c -ldl -o n69-gpu-smoke
+          file n69-gpu-smoke
+          readelf -lW n69-gpu-smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n69-gpu-smoke
+          path: n69-gpu-smoke
