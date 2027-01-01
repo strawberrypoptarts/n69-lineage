@@ -16,12 +16,14 @@ on fs
 on late-fs
     mount_all /vendor/etc/fstab.n69 --late
 
-on post-fs
+on post-fs-data
+    # /data/vendor is created during post-fs-data, not post-fs.
+    mkdir /data/vendor 0771 root root
     mkdir /data/vendor/wifi 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa 0770 wifi wifi
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    restorecon_recursive /data/vendor/wifi
 
-on post-fs-data
     # /data is a folder the first stage made, not a file system made by Android
     restorecon /data
     # init.rc has just turned it off again, and there is no ashmem to fall back to

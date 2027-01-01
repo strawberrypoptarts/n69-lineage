@@ -115,3 +115,45 @@ test the parsed newc headers and parent order, not just filename substrings.
 Only the installer image needs repackaging; no kernel or Android compilation
 is necessary. Touch on the fixed image is not yet verified. Frame skips
 and failing vblank waits also indicate a separate rendering performance issue.
+
+## Combined next build (not dispatched)
+
+* ZRAM: on-device zram0 exists with size 0 and no active swap. The exact pinned
+  Android 15 fs_mgr FstabEntry defaults max_comp_streams to 0. Its swapon_all
+  attempts to open the obsolete max_comp_streams sysfs attribute for any
+  nonnegative value and skips the swap entry if that fails. The pinned parser
+  accepts a signed integer; use max_comp_streams=-1 to skip that attribute.
+  Keep the existing 1 GiB logical compressed swap size and LZ4 algorithm.
+* Wi-Fi: the live brcmfmac driver found the chip, firmware and calibration,
+  wlan0 came up, and the vendor HAL started. Supplicant reported ENOENT while
+  copying its config to /data/vendor/wifi/wpa/wpa_supplicant.conf. Create that
+  hierarchy during post-fs-data, when /data/vendor exists, and restore its
+  labels. Do not change the radio firmware, regulatory settings or HAL.
+* Touch/audio: the previous firmware archive parent-directory correction is
+  included. Also retry the exact unbound AOP, SmartIO, touchscreen and GPU
+  devices after mounting the installed firmware, while still in the first
+  stage. Never unbind working hardware. Restore the normal firmware path
+  before switching root. The failed SmartIO DMA probe explains why ALSA
+  could not register the speaker and headset, but playback still requires a
+  hardware test. Microphone/headphone routing is not implemented by our HAL.
+* GPU: Orchard's pinned kernel includes the Apple G5P backend but defconfig
+  left DRM_POWERVR=m; build.sh ships no modules. Build PowerVR and Apple
+  support in, expose both DRM nodes, select the ADBE primary by driver name,
+  and prefer its render node in minigbm instead of assuming minor numbers.
+  Vectorize the existing scanout conversion using AArch64 NEON; tested both
+  channel orders for all widths 1..129 on arm64, including scalar tails.
+  This enables a kernel GPU bring-up test, **not** Android GPU acceleration.
+  The Orchard Mesa fork targets desktop Linux; its pinned Android makefile
+  lacks an Imagination Vulkan module mapping, and its PowerVR WSI has no
+  Android-specific integration verified here. Keep working SwiftShader + ANGLE
+  until an Android Vulkan HAL is compiled and tested (native Android buffers,
+  DMA-BUF import/export, synchronization, 16 KiB alignment). Do not swap in
+  desktop glibc libraries or claim accelerated rendering.
+
+No workflow was dispatched for this combined changeset. The kernel must be
+rebuilt because the GPU is now built in, then Android can reuse its completed
+out/ state. The previous installer-only firmware release completed separately.
+The patches apply to the pinned sources, firmware and image unit tests pass,
+and the isolated firmware retry helper passes strict C syntax checking.
+Full installation tests could not run on the local Python 3.9 (tomllib is
+unavailable); CI has Python 3.12. Hardware testing remains outstanding.

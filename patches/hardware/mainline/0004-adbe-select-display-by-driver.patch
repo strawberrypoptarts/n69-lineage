@@ -1,0 +1,56 @@
+--- a/interfaces/graphics/composer/drmfb/DrmDevice.cpp
++++ b/interfaces/graphics/composer/drmfb/DrmDevice.cpp
+@@ -25,20 +25,43 @@
+ // A primary-node opener automatically becomes master if no master exists.
+ // For ADBE the gralloc allocator can briefly own it during initialization;
+ // close and reopen until it has relinquished ownership.
++bool isAdbe(int fd) {
++    drmVersionPtr version = drmGetVersion(fd);
++    bool adbe = version && version->name &&
++        std::string_view(version->name, version->name_len) == "adbe";
++    if (version)
++        drmFreeVersion(version);
++    return adbe;
++}
++
++// When the G5P GPU is present, card0 is not necessarily the display.
++int openAdbeDevice() {
++    for (int card = 0; card < 16; ++card) {
++        std::string path = "/dev/dri/card" + std::to_string(card);
++        int fd = open(path.c_str(), O_RDWR | O_CLOEXEC);
++        if (fd < 0)
++            continue;
++        if (isAdbe(fd))
++            return fd;
++        close(fd);
++    }
++    errno = ENODEV;
++    return -1;
++}
++
+ int openComposerDevice(const char* path) {
+     constexpr int kMaxAttempts = 100;
+     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+-        int fd = open(path, O_RDWR | O_CLOEXEC);
+-        if (fd < 0)
+-            return fd;
++        const bool selectAdbe = std::string_view(path) == "adbe";
++        int fd = selectAdbe ? openAdbeDevice() : open(path, O_RDWR | O_CLOEXEC);
++        if (fd < 0) {
++            if (!selectAdbe)
++                return fd;
++            usleep(50000);
++            continue;
++        }
+ 
+-        drmVersionPtr version = drmGetVersion(fd);
+-        bool adbe = version && version->name &&
+-            std::string_view(version->name, version->name_len) == "adbe";
+-        if (version)
+-            drmFreeVersion(version);
+-
+-        if (!adbe)
++        if (!isAdbe(fd))
+             return fd;
+         if (drmIsMaster(fd)) {
+             LOG(INFO) << "ADBE: acquired DRM master";

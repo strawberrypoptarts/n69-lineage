@@ -178,6 +178,44 @@ static void put(const char *path, const char *value)
 		close(fd);
 }
 
+/* As a fallback, retry an early firmware-dependent device once the installed
+ * firmware is mounted. Never unbind a working device and do not fail boot on
+ * optional hardware. This also skips all of these paths in the QEMU test. */
+static void reprobe(const char *bus, const char *device, const char *driver,
+                    const char *firmware)
+{
+    char path[256], bind[256], fw[256];
+
+    snprintf(path, sizeof(path), "/sys/bus/%s/devices/%s", bus, device);
+    if (access(path, F_OK))
+        return;
+    snprintf(path, sizeof(path), "/sys/bus/%s/devices/%s/driver", bus, device);
+    if (!access(path, F_OK))
+        return;
+    snprintf(fw, sizeof(fw), "/system/vendor/firmware/apple/%s", firmware);
+    snprintf(bind, sizeof(bind), "/sys/bus/%s/drivers/%s/bind", bus, driver);
+    if (access(fw, R_OK) || access(bind, W_OK))
+        return;
+    say("retrying firmware-dependent device %s\n", device);
+    put(bind, device);
+    if (access(path, F_OK))
+        say("%s still unbound after firmware retry\n", device);
+}
+
+static void retry_early_firmware(void)
+{
+    const char *path = "/sys/module/firmware_class/parameters/path";
+
+    if (access("/system/vendor/firmware/apple", R_OK) || access(path, W_OK))
+        return;
+    put(path, "/system/vendor/firmware");
+    reprobe("platform", "210800000.aop", "apple-aop", "aop-s8000.bin");
+    reprobe("platform", "20ae00000.dma-controller", "apple-sio", "s8000-smartio.bin");
+    reprobe("spi", "spi2.0", "apple-z2", "n69-fwstart.z2fw");
+    reprobe("platform", "201000000.gpu", "powervr", "gfx-s8003.bin");
+    put(path, "/vendor/firmware");
+}
+
 /* A serial port that writes raw, so that nothing comes back to it as an echo. */
 static int open_port(void)
 {
@@ -374,6 +412,7 @@ int main(void)
 		mnt("/host/lib/firmware", "/system/vendor/firmware", NULL, MS_BIND, NULL);
 	else
 		say("no /lib/firmware on %s: no GPU\n", dev);
+	retry_early_firmware();
 
 	over_length = strlen("/over");
 	nftw("/over", over, 8, FTW_PHYS);

@@ -1,5 +1,7 @@
 /dev/dri/card0        0660 system graphics
+/dev/dri/card1        0660 system graphics
 /dev/dri/renderD128   0666 system graphics
+/dev/dri/renderD129   0666 system graphics
 /dev/dma_heap/system  0444 system system
 # Motion sensors (AOP accel/gyro through IIO)
 /dev/iio:device*      0660 system system

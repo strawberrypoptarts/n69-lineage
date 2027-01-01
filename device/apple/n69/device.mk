@@ -21,6 +21,7 @@ PRODUCT_SYSTEM_PROPERTIES += ro.surface_flinger.default_composition_pixel_format
 # and apps more time before Android counts them as hung.
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320 \
+    vendor.hwc.drm.device=adbe \
     ro.hw_timeout_multiplier=3 \
     wifi.interface=wlan0
 
