@@ -25,11 +25,25 @@ meson setup "$root/build" "$root/src" --native-file "$root/native.ini" \
     -Dopengl=false -Dgles1=disabled -Dgles2=disabled -Dglx=disabled \
     -Degl=disabled -Dgbm=disabled -Dllvm=enabled -Dshared-llvm=enabled \
     -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dmesa-clc-bundle-headers=enabled \
+    -Dtools=imagination -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
     -Dvideo-codecs= -Dbuild-tests=false -Dlmsensors=disabled
-ninja -C "$root/build" -j"$(nproc)" src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2
-install -m755 "$root/build/src/compiler/clc/mesa_clc" "$tools/bin/mesa_clc"
-install -m755 "$root/build/src/compiler/spirv/vtn_bindgen2" "$tools/bin/vtn_bindgen2"
-[[ -x "$tools/bin/mesa_clc" && -x "$tools/bin/vtn_bindgen2" ]]
+# These are all native generators selected by the PVR Meson build. Build
+# and validate them here, before the expensive Android source/cache restoration.
+generators=(
+  src/compiler/clc/mesa_clc
+  src/compiler/spirv/vtn_bindgen2
+  src/imagination/pco/uscgen/pco_clc
+  src/imagination/pdsc/pdsc_precomp
+)
+ninja -C "$root/build" -j"$(nproc)" "${generators[@]}"
+for generator in "${generators[@]}"; do
+  install -m755 "$root/build/$generator" "$tools/bin/${generator##*/}"
+  file "$tools/bin/${generator##*/}"
+  if ldd "$tools/bin/${generator##*/}" | grep -q 'not found'; then
+    echo "::error::Missing host dependencies for $generator"
+    exit 1
+  fi
+done
 # Keep only the source for the target preparation; no native objects occupy
 # the space used later by the restored Android build cache.
 rm -rf "$root/build"

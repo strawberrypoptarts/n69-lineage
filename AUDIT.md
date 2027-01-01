@@ -197,3 +197,9 @@ fence/import runtime; the generic image destructor owns imported memory.
 The default renderer remains untouched. Successful compilation and Android
 HAL symbol checks do not prove GPU rendering or full AHardwareBuffer/ANGLE
 interop. Verify those on the device before promoting this HAL.
+
+The next GPU experiment (53163050523) successfully passed the host CLC
+compilation and Android CLC configuration. It failed when Meson tried to
+link the target PowerVR compiler into the host pco_clc executable.
+Both pco_clc and pdsc_precomp are now explicitly built on the runner and
+selected with Mesa's precomp-compiler=system option on Android.
