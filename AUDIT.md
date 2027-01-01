@@ -324,3 +324,13 @@ advertised 4x, because `pvr_g5p_msaa_limits()` overwrites the generic flags.
 hook and the corresponding per-format calculation. Run 53192817142 builds
 that follow-up; validate it with the same strict test before packaging.
 No files in the phone's installed system/vendor partitions were changed.
+
+Final follow-up run **53192817142** passed both strict tests on the phone.
+Vulkan reports color sample mask 0x5 (1x/4x), depth 0x1, stencil 0x1,
+and S8 format mask 0x1; the 4096-word queue fill and 4096-invocation compute
+shader both passed. ANGLE selected the new HAL explicitly, reports hardware
+GLES 3.1, verified all 14,400 uploaded pixels, correct direct GL readback,
+correct CPU-visible green/blue pixels and correct sampled composition.
+This is the driver artifact to use for the next experimental installer.
+The complete Android UI with the snapshot, real health, FUSE and media
+extractor fixes is not tested until a new combined image boots.
