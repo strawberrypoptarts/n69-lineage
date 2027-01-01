@@ -18,6 +18,10 @@ jobs:
           clang="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang"
           "$clang" -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 \
             tools/gpu-smoke/smoke.c -ldl -o n69-gpu-smoke
+          "$clang" -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 \
+            tools/gpu-smoke/angle_smoke.c -lEGL -lGLESv2 -o n69-angle-smoke
+          "$clang" -O2 -Wall -Wextra -Werror -shared -fPIC -Wl,-z,max-page-size=16384 \
+            tools/gpu-smoke/angle_override.c -ldl -o n69-angle-override.so
           if ! command -v glslangValidator >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y -qq glslang-tools
@@ -31,3 +35,5 @@ jobs:
           path: |
             n69-gpu-smoke
             smoke.spv
+            n69-angle-smoke
+            n69-angle-override.so
