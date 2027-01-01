@@ -2,4 +2,4 @@
 # file: its result is what tells init the device is not encrypted and may start the UI.
 # Android 15 fs_mgr defaults max_comp_streams to 0 and tries opening the removed
 # sysfs attribute. -1 explicitly skips that step on modern Linux.
-/dev/block/zram0  none  swap  defaults  zramsize=1073741824,max_comp_streams=-1,wait
+/dev/block/zram0  none  swap  defaults  zramsize=2147483648,max_comp_streams=-1,wait

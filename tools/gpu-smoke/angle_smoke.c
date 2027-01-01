@@ -109,10 +109,17 @@ int main(void) {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
         GLenum fbstatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
         if (fbstatus != GL_FRAMEBUFFER_COMPLETE) { fprintf(stderr, "AHB framebuffer incomplete: 0x%x\n", fbstatus); return 1; }
-        glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glFinish();
+        glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+        GLenum clear_error = glGetError();
+        glFinish();
+        GLenum finish_error = glGetError();
+        memset(pixel, 0xcd, sizeof(pixel));
         glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
-        printf("AHB GL readback: %u %u %u %u\n", pixel[0], pixel[1], pixel[2], pixel[3]);
-        if (glGetError() || pixel[0] > 5 || pixel[1] < 250 || pixel[2] > 5 || pixel[3] < 250) return 1;
+        GLenum read_error = glGetError();
+        printf("AHB GL readback: %u %u %u %u; clear=0x%x finish=0x%x read=0x%x\n",
+            pixel[0], pixel[1], pixel[2], pixel[3], clear_error, finish_error, read_error);
+        const int gl_verified = !clear_error && !finish_error && !read_error &&
+            pixel[0] < 6 && pixel[1] > 249 && pixel[2] < 6 && pixel[3] > 249;
         void *mapping = NULL;
         r = AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, &mapping);
         if (r || !mapping) { fprintf(stderr, "AHB CPU lock: %d\n", r); return 1; }
@@ -123,7 +130,7 @@ int main(void) {
         AHardwareBuffer_unlock(ahb, NULL);
         glDeleteFramebuffers(1, &fbo); glDeleteTextures(1, &tex);
         destroy_image(dpy, image); AHardwareBuffer_release(ahb);
-        if (!verified) { fprintf(stderr, "Shared buffer CPU pixel verification failed\n"); return 1; }
+        if (!verified || !gl_verified) { fprintf(stderr, "Shared buffer verification failed (GL %d, CPU %d)\n", gl_verified, verified); return 1; }
         printf("PASS: ANGLE renders into Android shared graphics buffer\n");
     }
 
