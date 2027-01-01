@@ -19,7 +19,7 @@ jobs:
           "$clang" -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 \
             tools/gpu-smoke/smoke.c -ldl -o n69-gpu-smoke
           "$clang" -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 \
-            tools/gpu-smoke/angle_smoke.c -lEGL -lGLESv2 -o n69-angle-smoke
+            tools/gpu-smoke/angle_smoke.c -lEGL -lGLESv2 -landroid -o n69-angle-smoke
           "$clang" -O2 -Wall -Wextra -Werror -shared -fPIC -Wl,-z,max-page-size=16384 \
             tools/gpu-smoke/angle_override.c -ldl -o n69-angle-override.so
           if ! command -v glslangValidator >/dev/null; then

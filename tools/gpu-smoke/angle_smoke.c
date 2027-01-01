@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Tests the system EGL/ANGLE stack with the isolated Vulkan HAL redirect.
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+#include <android/hardware_buffer.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,6 +73,60 @@ int main(void) {
         fprintf(stderr, "Triangle pixel verification failed\n"); return 1;
     }
     printf("PASS: ANGLE OpenGL ES triangle rendering\n");
+    if (getenv("N69_TEST_AHB")) {
+        const char *ext = eglQueryString(dpy, EGL_EXTENSIONS);
+        printf("EGL_EXTENSIONS: %s\n", ext ? ext : "(none)");
+        PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC get_native =
+            (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)eglGetProcAddress("eglGetNativeClientBufferANDROID");
+        PFNEGLCREATEIMAGEKHRPROC create_image =
+            (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+        PFNEGLDESTROYIMAGEKHRPROC destroy_image =
+            (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+        PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture =
+            (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+        if (!get_native || !create_image || !destroy_image || !image_texture) {
+            fprintf(stderr, "AHardwareBuffer EGL entrypoints unavailable\n"); return 1;
+        }
+        AHardwareBuffer_Desc desc = { .width = 32, .height = 32, .layers = 1,
+            .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+            .usage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
+                     AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+                     AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN };
+        AHardwareBuffer *ahb = NULL;
+        int r = AHardwareBuffer_allocate(&desc, &ahb);
+        if (r || !ahb) { fprintf(stderr, "AHardwareBuffer_allocate: %d\n", r); return 1; }
+        printf("Allocated Android shared graphics buffer\n");
+        EGLClientBuffer client = get_native(ahb);
+        EGL_CHECK(client != NULL);
+        const EGLint attrs[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
+        EGLImageKHR image = create_image(dpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client, attrs);
+        EGL_CHECK(image != EGL_NO_IMAGE_KHR);
+        GLuint tex = 0, fbo = 0;
+        glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
+        image_texture(GL_TEXTURE_2D, image);
+        if (glGetError() != GL_NO_ERROR) { fprintf(stderr, "EGLImage texture import failed\n"); return 1; }
+        glGenFramebuffers(1, &fbo); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        GLenum fbstatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (fbstatus != GL_FRAMEBUFFER_COMPLETE) { fprintf(stderr, "AHB framebuffer incomplete: 0x%x\n", fbstatus); return 1; }
+        glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT); glFinish();
+        glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        printf("AHB GL readback: %u %u %u %u\n", pixel[0], pixel[1], pixel[2], pixel[3]);
+        if (glGetError() || pixel[0] > 5 || pixel[1] < 250 || pixel[2] > 5 || pixel[3] < 250) return 1;
+        void *mapping = NULL;
+        r = AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, &mapping);
+        if (r || !mapping) { fprintf(stderr, "AHB CPU lock: %d\n", r); return 1; }
+        AHardwareBuffer_describe(ahb, &desc);
+        const unsigned char *p = (const unsigned char *)mapping + (16 * desc.stride + 16) * 4;
+        const int verified = p[0] < 6 && p[1] > 249 && p[2] < 6 && p[3] > 249;
+        printf("AHB CPU readback: %u %u %u %u (stride %u)\n", p[0], p[1], p[2], p[3], desc.stride);
+        AHardwareBuffer_unlock(ahb, NULL);
+        glDeleteFramebuffers(1, &fbo); glDeleteTextures(1, &tex);
+        destroy_image(dpy, image); AHardwareBuffer_release(ahb);
+        if (!verified) { fprintf(stderr, "Shared buffer CPU pixel verification failed\n"); return 1; }
+        printf("PASS: ANGLE renders into Android shared graphics buffer\n");
+    }
+
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(dpy, ctx); eglDestroySurface(dpy, surface); eglTerminate(dpy);
     return 0;
