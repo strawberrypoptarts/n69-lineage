@@ -74,7 +74,9 @@ jobs:
       - name: Install host tools for the isolated Mesa experiment
         if: inputs.goal == 'gpu'
         run: |
-          sudo apt-get install -y --no-install-recommends python3-venv python3-mako python3-ply python3-yaml python3-packaging ninja-build
+          sudo apt-get install -y --no-install-recommends python3-venv python3-mako python3-ply python3-yaml python3-packaging ninja-build \
+            clang-18 llvm-18-dev llvm-18-tools libclang-18-dev libclang-cpp18-dev \
+            libllvmspirvlib-18-dev spirv-tools glslang-tools libdrm-dev libexpat1-dev libzstd-dev
           python3 -m venv --system-site-packages /tmp/n69-mesa-tools
           /tmp/n69-mesa-tools/bin/pip install 'meson==1.9.1'
       - name: Refresh the initramfs without recompiling the kernel
@@ -88,6 +90,9 @@ jobs:
           LOG="$k/qemu.log" bash initramfs/test.sh "$k/Image.gz" "$k/initramfs.cpio"
           bash scripts/publish-stage.sh stage-kernel "$k/Image.gz" "$k/n69.dtb" "$k/config.txt" "$k/initramfs.cpio" "$k/qemu.log"
       - run: bash scripts/prepare-disk.sh
+      - name: Build native Mesa shader compilers before syncing Android
+        if: inputs.goal == 'gpu'
+        run: bash scripts/build-gpu-host-tools.sh
       - name: Wait for the completed source build cache (GPU experiment)
         if: inputs.goal == 'gpu' && inputs.state_tag != '' && inputs.state_repo == ''
         run: |

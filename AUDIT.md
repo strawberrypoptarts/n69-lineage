@@ -186,3 +186,14 @@ Android image and never selects the experimental Vulkan driver at boot.
 A successful compile is only the first checkpoint; device enumeration,
 command submission, native buffer import, Android fences/AHB and ANGLE
 presentation must be validated before the renderer can change.
+
+### PowerVR Android bring-up follow-up
+The first isolated GPU build failed in Mesa configuration: its G5P shader
+generation requires CLC and the Android cross build disables LLVM. The next
+experiment builds the two native Mesa shader tools with LLVM 18, then uses
+those tools from the Android cross build. It also enables Android native-buffer
+import for single-plane linear gralloc/DMA-BUF images using Mesa's common
+fence/import runtime; the generic image destructor owns imported memory.
+The default renderer remains untouched. Successful compilation and Android
+HAL symbol checks do not prove GPU rendering or full AHardwareBuffer/ANGLE
+interop. Verify those on the device before promoting this HAL.

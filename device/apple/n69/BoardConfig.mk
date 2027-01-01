@@ -73,5 +73,5 @@ BOARD_MESA3D_USES_MESON_BUILD := true
 BOARD_MESA3D_VULKAN_DRIVERS := imagination
 BOARD_MESA3D_GALLIUM_DRIVERS :=
 BOARD_MESA3D_BUILD_LIBGBM := false
-BOARD_MESA3D_MESON_ARGS := -Dvideo-codecs= -Dbuild-tests=false
+BOARD_MESA3D_MESON_ARGS := -Dmesa-clc=system -Dvideo-codecs= -Dbuild-tests=false
 endif
