@@ -90,9 +90,32 @@ jobs:
           LOG="$k/qemu.log" bash initramfs/test.sh "$k/Image.gz" "$k/initramfs.cpio"
           bash scripts/publish-stage.sh stage-kernel "$k/Image.gz" "$k/n69.dtb" "$k/config.txt" "$k/initramfs.cpio" "$k/qemu.log"
       - run: bash scripts/prepare-disk.sh
+      - name: Restore cached native Mesa generators
+        id: gpu_host_cache
+        if: inputs.goal == 'gpu'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/n69-mesa-tools/bin/mesa_clc
+            /tmp/n69-mesa-tools/bin/vtn_bindgen2
+            /tmp/n69-mesa-tools/bin/pco_clc
+            /tmp/n69-mesa-tools/bin/pdsc_precomp
+          key: n69-mesa-host-ubuntu24-${{ runner.arch }}-${{ hashFiles('versions.env', 'scripts/build-gpu-host-tools.sh') }}
       - name: Build native Mesa shader compilers before syncing Android
         if: inputs.goal == 'gpu'
         run: bash scripts/build-gpu-host-tools.sh
+      - name: Save native Mesa generators independently of Android build
+        if: inputs.goal == 'gpu' && steps.gpu_host_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /tmp/n69-mesa-tools/bin/mesa_clc
+            /tmp/n69-mesa-tools/bin/vtn_bindgen2
+            /tmp/n69-mesa-tools/bin/pco_clc
+            /tmp/n69-mesa-tools/bin/pdsc_precomp
+          key: n69-mesa-host-ubuntu24-${{ runner.arch }}-${{ hashFiles('versions.env', 'scripts/build-gpu-host-tools.sh') }}
       - name: Wait for the completed source build cache (GPU experiment)
         if: inputs.goal == 'gpu' && inputs.state_tag != '' && inputs.state_repo == ''
         run: |
@@ -123,6 +146,17 @@ jobs:
           find "$SRC" -mindepth 1 -maxdepth 1 ! -name out -exec rm -rf {} +
           bash scripts/state.sh save
           echo "::notice::Resume with stage=$STAGE state_tag=state-$DEVICE-$GITHUB_RUN_ID"
+      - name: Save all GPU build diagnostics
+        if: always() && inputs.goal == 'gpu' && steps.build.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: n69-gpu-build-diagnostics
+          path: |
+            /build/src/out/error.log
+            /build/src/out/target/product/n69/obj/MESON_MESA3D/build/meson-logs/
+            /build/src/out/target/product/n69/obj/MESON_MESA3D/build/compile_commands.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Check experimental HAL ELF and Android loader symbol
         if: inputs.goal == 'gpu' && steps.build.outputs.result == 'done'
         run: |

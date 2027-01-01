@@ -203,3 +203,11 @@ compilation and Android CLC configuration. It failed when Meson tried to
 link the target PowerVR compiler into the host pco_clc executable.
 Both pco_clc and pdsc_precomp are now explicitly built on the runner and
 selected with Mesa's precomp-compiler=system option on Android.
+
+Run 53168570723 built all four native generators and successfully configured
+the target Mesa build (692 Ninja steps). Its first target compile failure was
+the Orchard musl default-stack workaround, which called
+pthread_setattr_default_np on Bionic. Restrict that workaround to non-Android
+Linux. The next build uses Ninja keep-going mode to report independent errors
+in one run, uploads Mesa diagnostics on failure, and caches the validated
+native generators separately from the Android build outcome.

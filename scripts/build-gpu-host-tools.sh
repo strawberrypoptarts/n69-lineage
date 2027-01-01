@@ -13,6 +13,22 @@ git -C "$root/src" fetch --depth 1 "$PVR_MESA_REPO" "$PVR_MESA_COMMIT"
 git -C "$root/src" checkout -q --detach FETCH_HEAD
 [[ $(git -C "$root/src" rev-parse HEAD) == "$PVR_MESA_COMMIT" ]]
 export PATH="$tools/bin:/usr/lib/llvm-18/bin:$PATH"
+# A cached native generator must still be executable and linkable on this
+# runner. If any tool is missing, rebuild the complete, matched set.
+cached=true
+for generator in mesa_clc vtn_bindgen2 pco_clc pdsc_precomp; do
+  if [[ ! -x "$tools/bin/$generator" ]] ||
+     ! ldd "$tools/bin/$generator" > "$root/$generator.ldd" 2>&1 ||
+     grep -q 'not found' "$root/$generator.ldd"; then
+    cached=false
+    break
+  fi
+done
+if "$cached"; then
+  echo "Using cached, checked native Mesa generators"
+  exit 0
+fi
+
 cat > "$root/native.ini" <<'NATIVE'
 [binaries]
 c = '/usr/bin/clang-18'

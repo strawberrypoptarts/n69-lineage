@@ -30,7 +30,19 @@ s = s.replace(old, 'PATH=/tmp/n69-mesa-tools/bin:/usr/bin:/usr/local/bin:$$PATH 
 # Android Vulkan-only build needs no desktop GBM or EGL binaries.
 old = '-Dgbm=enabled'
 assert s.count(old) == 1
-p.write_text(s.replace(old, '-Dgbm=disabled'))
+s = s.replace(old, '-Dgbm=disabled')
+# Compile every independent object even after one fails, so a single run
+# reveals all presently reachable Android compatibility errors.
+old = 'ninja -C $(MESON_OUT_DIR)/build'
+assert s.count(old) == 1
+p.write_text(s.replace(old, 'ninja -k 0 -C $(MESON_OUT_DIR)/build'))
+# Android is Linux but uses Bionic, not musl. The Orchard musl-specific
+# default-thread-stack workaround calls an API that Bionic does not have.
+p = root / 'src/util/u_thread.c'
+s = p.read_text()
+old = '#if DETECT_OS_LINUX && !defined(__GLIBC__)'
+assert s.count(old) == 1
+p.write_text(s.replace(old, '#if DETECT_OS_LINUX && !DETECT_OS_ANDROID && !defined(__GLIBC__)'))
 p = root / 'src/imagination/vulkan/pvr_wsi.c'
 s = p.read_text()
 old = '   /* The Apple PowerVR devices (A7 to A10)'
