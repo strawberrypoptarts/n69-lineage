@@ -24,3 +24,7 @@ explicitly refuses multisampled depth/stencil planes; advertise single-sample
 depth/stencil at both Vulkan capability-query levels, leaving color MSAA
 available. This is a conservative limitation until real multisample
 transfers are implemented, not a claim of Vulkan conformance.
+
+`patches/0003-pvr-g5p-final-stencil-limits.patch` corrects the final G5P
+capability hook, which otherwise overwrote the generic depth/stencil
+sample limits, as discovered by the direct hardware regression test.

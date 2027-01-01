@@ -302,3 +302,25 @@ recovery rather than a confirmed kernel panic. The earlier RGB565 task
 snapshot fix remains necessary. No browser-specific kernel crash trace
 was recovered; these driver fixes still require a standalone on-device
 regression test and a rebuilt installer for full UI validation.
+
+### On-device regression: imported buffer mapping
+
+Tested run 53191852394 on the actual n69 with the corrected explicit HAL
+redirect from run 53192808286. The test now proves its override was invoked
+before accepting the renderer identity. The installed HAL produced 14,400
+wrong pixels out of 14,400 in the icon upload, and direct framebuffer GL
+readback returned the old contents. The new HAL produced **zero** wrong
+pixels, reported the expected green GL readback, passed CPU inspection and
+texture sampling/composition, and returned zero. Five additional trials
+also passed every pixel and all the readback/composition assertions. The
+standalone Vulkan test verified 4096 queue-fill words and 4096 compute
+shader outputs. This demonstrates the specific icon-transfer and pixel
+readback faults are fixed at the HAL level, not merely hidden in Launcher3.
+
+The direct driver query did expose a further discrepancy: S8 format limits
+were single-sample but global framebuffer depth/stencil flags still
+advertised 4x, because `pvr_g5p_msaa_limits()` overwrites the generic flags.
+`0003-pvr-g5p-final-stencil-limits.patch` fixes that final device-specific
+hook and the corresponding per-format calculation. Run 53192817142 builds
+that follow-up; validate it with the same strict test before packaging.
+No files in the phone's installed system/vendor partitions were changed.
