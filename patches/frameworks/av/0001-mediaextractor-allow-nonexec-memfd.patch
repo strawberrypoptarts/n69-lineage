@@ -1,0 +1,16 @@
+--- a/services/mediaextractor/seccomp_policy/mediaextractor-arm64.policy
++++ b/services/mediaextractor/seccomp_policy/mediaextractor-arm64.policy
+@@ -43,6 +43,13 @@
+ pread64: 1
+ mremap: 1
+ 
++# Mainline has no ashmem device. libcutils creates a sealed, non-executable
++# memfd for extractor shared buffers. Limit creation to its exact flags
++# (MFD_CLOEXEC | MFD_NOEXEC_SEAL) and fcntl to seal operations.
++memfd_create: arg1 == 0x9
++ftruncate: 1
++fcntl: arg1 == 1033 || arg1 == 1034
++
+ # Required by Sanitizers
+ sched_yield: 1
+ 

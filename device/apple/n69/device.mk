@@ -12,6 +12,10 @@ PRODUCT_AAPT_PREF_CONFIG := xhdpi
 
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 
+# Android Go requests RGB565 task snapshots, which A9 PowerVR cannot render.
+# The n69 product uses the already verified RGBA8888 graphics path instead.
+PRODUCT_PACKAGE_OVERLAYS += device/apple/n69/overlay
+
 # Mainline Linux has no ashmem
 PRODUCT_SYSTEM_PROPERTIES += sys.use_memfd=true
 # SwiftShader supports RGBA8888 render targets; drmfb converts to ADBE's XRGB8888.

@@ -9,6 +9,8 @@ DEVICE_PATH := device/apple/n69
 TARGET_INITIAL_BRINGUP := true
 TARGET_GRAPHICS := swiftshader
 TARGET_AUDIO_HAL := hidl-custom
+# Read real Linux power_supply data, not Cuttlefish emulator battery values.
+TARGET_HEALTH_HAL := default-aidl
 TARGET_AUDIO_HAL_TYPE := hidl
 TARGET_BLUETOOTH_HAL := none
 TARGET_CAMERA_PROVIDER_HAL := none

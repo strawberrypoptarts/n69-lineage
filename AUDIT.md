@@ -250,3 +250,27 @@ The existing stable installer remains available and is not republished by
 this workflow. Repacking an image does not test real device boot; do not
 promote the experimental installer until normal UI, GPU, audio and swap
 checks pass.
+
+### Hardware GPU installer: first full UI observations
+
+PowerVR is active in the real SurfaceFlinger GLES renderer; speaker audio
+works, and `/proc/swaps` confirms the 2 GiB zram device. The full UI is not
+stable: repeated Home/app transitions abort SurfaceFlinger's RenderEngine
+when Skia requests a writable RGB565 (format 4) 512x908 task snapshot.
+The A9's format table advertises RGB565 sampling but not color rendering.
+Use an n69 product overlay for `config_use16BitTaskSnapshotPixelFormat=false`
+to request RGBA8888, which passed the on-device rendering/composition tests.
+Icon loss after framework restarts may be related to the known GPU readback
+issue; it still needs separate investigation after eliminating those crashes.
+
+The real power_supply driver reports the battery capacity and voltage; the
+Cuttlefish APEX had instead reported synthetic battery readings. Select the
+mainline default AIDL health HAL which reads Linux battery/charger data.
+
+The onboard Apple NVMe SSD and /data work. Android's emulated storage failed
+because CONFIG_FUSE_FS=m in a module-less installed kernel; enable built-in
+FUSE and keep passthrough enabled. This should also address the sound picker
+exception (`Volume external_primary not found`). A separate media.extractor
+crash in libcutils' memfd probe needs a narrowly scoped seccomp policy update
+for non-executable memfd creation, sizing, and seals, not disabled sandboxing.
+All three changes require new artifacts and actual phone verification.

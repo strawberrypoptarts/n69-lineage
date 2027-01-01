@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The A9 PowerVR driver supports RGBA8888 rendering but not RGB565 color attachments. -->
+    <bool name="config_use16BitTaskSnapshotPixelFormat">false</bool>
+</resources>
