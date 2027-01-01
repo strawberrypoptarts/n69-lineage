@@ -82,3 +82,21 @@ The normal importer remains in use on other DRM drivers. The exact
 channel conversion loop passed a native test with padded rows and both
 channel orders. The compositor still needs Android compilation and
 hardware testing. This change does not require another kernel build.
+
+## On-device follow-up: Android boots, but CRTC is disabled
+
+With the RGBA-to-XRGB build, ADB reports sys.boot_completed=1, zygote running,
+and stable SurfaceFlinger and system_server processes. SystemUI and Launcher3
+start, but card0-eDP-1/enabled remains disabled. The composer logs
+"Failed to enable CRTC 37 for display 39 (eDP-1): Permission denied".
+The repeated drmWaitBlank EINVAL is consistent with that inactive CRTC.
+
+The ADBE allocator opens the primary node before the composer. An initial
+primary-node open implicitly acquires DRM master; SETCRTC requires that
+ownership, but dumb allocation does not. Minigbm now releases implicit master
+on ADBE primary-node opens, and drmfb retries opening the primary node for
+up to five seconds until it acquires master, logging success or timeout.
+Other drivers retain their prior behavior; device permissions are unchanged.
+Both patches apply to the pinned sources, but actual master ownership on
+the phone has not been independently confirmed and hardware testing remains.
+No kernel change is needed.

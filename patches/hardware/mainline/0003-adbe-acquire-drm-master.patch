@@ -1,0 +1,59 @@
+--- a/interfaces/graphics/composer/drmfb/DrmDevice.cpp
++++ b/interfaces/graphics/composer/drmfb/DrmDevice.cpp
+@@ -3,7 +3,11 @@
+ 
+ #define LOG_TAG "drmfb-device"
+ 
++#include <cerrno>
+ #include <fcntl.h>
++#include <string_view>
++#include <unistd.h>
++#include <xf86drm.h>
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
+ #include "drm_unique_ptr.h"
+@@ -16,8 +20,43 @@
+ namespace V2_1 {
+ namespace drmfb {
+ 
++namespace {
++
++// A primary-node opener automatically becomes master if no master exists.
++// For ADBE the gralloc allocator can briefly own it during initialization;
++// close and reopen until it has relinquished ownership.
++int openComposerDevice(const char* path) {
++    constexpr int kMaxAttempts = 100;
++    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
++        int fd = open(path, O_RDWR | O_CLOEXEC);
++        if (fd < 0)
++            return fd;
++
++        drmVersionPtr version = drmGetVersion(fd);
++        bool adbe = version && version->name &&
++            std::string_view(version->name, version->name_len) == "adbe";
++        if (version)
++            drmFreeVersion(version);
++
++        if (!adbe)
++            return fd;
++        if (drmIsMaster(fd)) {
++            LOG(INFO) << "ADBE: acquired DRM master";
++            return fd;
++        }
++
++        close(fd);
++        usleep(50000);
++    }
++    LOG(ERROR) << "ADBE: timed out acquiring DRM master";
++    errno = EBUSY;
++    return -1;
++}
++
++}  // namespace
++
+ DrmDevice::DrmDevice(int fd) : mFd(fd), mHotplugThread(*this) {}
+-DrmDevice::DrmDevice(const std::string& path) : DrmDevice(open(path.c_str(), O_RDWR)) {
++DrmDevice::DrmDevice(const std::string& path) : DrmDevice(openComposerDevice(path.c_str())) {
+     if (mFd < 0)
+         PLOG(ERROR) << "Failed to open DRM device (" << path << ")";
+ }

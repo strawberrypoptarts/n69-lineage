@@ -155,6 +155,7 @@ jobs:
           bash scripts/state.sh save
           echo "::notice::Build on this with state_tag=state-$DEVICE-$GITHUB_RUN_ID"
       - name: Delete the state of the job before
+        continue-on-error: true
         if: success() && inputs.state_tag != '' && (inputs.state_repo == '' || inputs.state_repo == github.repository)
         run: gh release delete "$STATE_TAG" --cleanup-tag -y
       - name: Show the errors
