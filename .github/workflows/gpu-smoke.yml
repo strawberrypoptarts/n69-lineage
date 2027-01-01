@@ -18,9 +18,16 @@ jobs:
           clang="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang"
           "$clang" -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 \
             tools/gpu-smoke/smoke.c -ldl -o n69-gpu-smoke
+          if ! command -v glslangValidator >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq glslang-tools
+          fi
+          glslangValidator -V --target-env vulkan1.0 tools/gpu-smoke/smoke.comp -o smoke.spv
           file n69-gpu-smoke
           readelf -lW n69-gpu-smoke
       - uses: actions/upload-artifact@v4
         with:
           name: n69-gpu-smoke
-          path: n69-gpu-smoke
+          path: |
+            n69-gpu-smoke
+            smoke.spv
