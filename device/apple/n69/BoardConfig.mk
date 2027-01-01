@@ -65,3 +65,13 @@ BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_n69
 BOARD_HOSTAPD_PRIVATE_LIB := lib_driver_cmd_n69
 # No hotspot yet
 WIFI_HIDL_FEATURE_DISABLE_AP := true
+
+# Only the dedicated GPU compile probe creates this marker. Keep ANGLE and
+# SwiftShader as the product's default until the Android Vulkan HAL is tested.
+ifneq ($(wildcard $(DEVICE_PATH)/.gpu-probe-build),)
+BOARD_MESA3D_USES_MESON_BUILD := true
+BOARD_MESA3D_VULKAN_DRIVERS := imagination
+BOARD_MESA3D_GALLIUM_DRIVERS :=
+BOARD_MESA3D_BUILD_LIBGBM := false
+BOARD_MESA3D_MESON_ARGS := -Dvideo-codecs= -Dbuild-tests=false
+endif

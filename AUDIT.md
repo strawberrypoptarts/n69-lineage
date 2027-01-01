@@ -157,3 +157,32 @@ The patches apply to the pinned sources, firmware and image unit tests pass,
 and the isolated firmware retry helper passes strict C syntax checking.
 Full installation tests could not run on the local Python 3.9 (tomllib is
 unavailable); CI has Python 3.12. Hardware testing remains outstanding.
+
+## Combined build on-device result
+
+User confirms touchscreen and Wi-Fi work. Live ADB confirms touch input
+registration, 1 GiB zram swap active, both ALSA cards (iPhone Speaker and
+iPhone Headphones) and the PowerVR driver bound to 201000000.gpu. ADBE
+is card0, PowerVR is card1 with renderD129. The GPU devfreq table is
+340/474/550/723 MHz. SurfaceFlinger still reports ANGLE/SwiftShader
+because ro.hardware.vulkan=pastel; the kernel GPU alone does not render Android.
+
+Speaker HAL logged "cannot set hw params: Invalid argument". The live
+device tree reports apple,s8000-mca-tdm on the speaker MCA, and the exact
+pinned kernel's s8000_tdm_mca_hw specifies channels=1 and S16_LE playback
+at 48000 Hz. Its optional wider haptic layout is not enabled.
+The Android HAL had requested two physical channels. Keep the Android
+stream stereo, mix down to a mono ALSA PCM and write two bytes per output
+frame. No changes to speaker protection, gain or kernel are necessary
+for this channel correction. Actual sound still requires hardware testing.
+
+A separate GPU-only build goal now pins Orchard Mesa's A9-capable G5P
+source, selects its Imagination Vulkan driver in the AOSP Mesa cross-build,
+adds its Android HAL module filename mapping, and guards the desktop-only
+Wayland swapchain setting. It checks the resulting ELF for AArch64 16 KiB
+segment alignment and HMI (the Vulkan HAL module symbol). It also compiles
+the mono audio HAL. The experiment does not publish or replace any
+Android image and never selects the experimental Vulkan driver at boot.
+A successful compile is only the first checkpoint; device enumeration,
+command submission, native buffer import, Android fences/AHB and ANGLE
+presentation must be validated before the renderer can change.

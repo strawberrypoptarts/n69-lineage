@@ -53,6 +53,9 @@ E
 fi
 
 bash "$GITHUB_WORKSPACE/scripts/prepare-source.sh"
+if [[ ${GOAL:-} == gpu ]]; then
+  bash "$GITHUB_WORKSPACE/scripts/prepare-gpu-probe.sh"
+fi
 
 echo "Normalising source mtimes"
 find "$SRC" -mindepth 1 \( -path "$SRC/.repo" -o -path "$SRC/out" \) -prune -o -print0 \

@@ -6,7 +6,8 @@
  * a CS35L19 behind Orchard's s8000-mca driver and a simple-audio-card). Playback only;
  * the earpiece and microphones (CS42L71, card "iPhone Headphones") are not wired up yet.
  *
- * The amplifier plays only slot 0 of the TDM frame, so channels are mixed and sent on both.
+ * The n69 uses apple,s8000-mca-tdm, whose normal playback PCM is mono S16_LE.
+ * Keep Android stereo and mix into one physical channel per frame.
  * Volume is Android's own, in software; the amplifier's gain is set once. When there is no
  * card, writes take as long as playing would: Android's mixer and every app that waits for
  * it depend on that.
@@ -39,7 +40,9 @@ namespace {
 constexpr unsigned kRate = 48000;
 constexpr unsigned kPeriod = 960;  // 20 ms
 constexpr unsigned kPeriods = 4;
-constexpr size_t kFrameBytes = 2 * sizeof(int16_t);
+constexpr size_t kFrameBytes = 2 * sizeof(int16_t);  // Android stereo
+constexpr unsigned kSpeakerChannels = 1;
+constexpr size_t kSpeakerFrameBytes = kSpeakerChannels * sizeof(int16_t);
 
 // The gain control counts 0.5 dB steps and ends at 0 dB (204). The kernel has no speaker
 // protection, so this starts 10 dB lower. Raise it with this property after listening.
@@ -117,7 +120,7 @@ void open_sound(Out* out) {
         return;
     }
     pcm_config config = {};
-    config.channels = 2;
+    config.channels = kSpeakerChannels;
     config.rate = kRate;
     config.period_size = kPeriod;
     config.period_count = kPeriods;
@@ -188,14 +191,14 @@ ssize_t out_write(audio_stream_out* s, const void* buffer, size_t bytes) {
         out->awake = true;
         if (out->sound) {
             auto* in = static_cast<const int16_t*>(buffer);
-            int16_t mono[2 * 256];
+            int16_t mono[256];
             for (size_t done = 0; done < frames;) {
                 size_t n = std::min<size_t>(256, frames - done);
                 for (size_t i = 0; i < n; i++) {
                     int mix = (in[2 * (done + i)] + in[2 * (done + i) + 1]) / 2;
-                    mono[2 * i] = mono[2 * i + 1] = mix;
+                    mono[i] = static_cast<int16_t>(mix);
                 }
-                if (pcm_write(out->sound, mono, n * kFrameBytes)) {
+                if (pcm_write(out->sound, mono, n * kSpeakerFrameBytes)) {
                     ALOGE("write: %s", pcm_get_error(out->sound));
                     close_sound(out);
                     out->retry_at = now_ns() + 1000000000LL;
