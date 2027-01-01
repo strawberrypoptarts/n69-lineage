@@ -183,9 +183,11 @@ def check_boot_userspace(images, system, vendor, work):
     check_elf('ART dex2oat64', images.read(payload, '/bin/dex2oat64'))
     print('  arm64-only zygote, dex2oat64 enabled, and ART compiler present')
 
-    # The A9 kernel reports DRM driver name "adbe" and has no render node.
-    # Generic Minigbm probes card0; ensure the actual installed library contains
-    # the corresponding backend, rather than only a VINTF declaration.
+    # The A9 kernel reports DRM driver name "adbe". Ensure both the allocator
+    # and mapper have the dedicated backend, with the BGRA client-target setting.
+    props = image_props(images.read(system, '/system/build.prop'))
+    if props.get('ro.surface_flinger.default_composition_pixel_format') != '5':
+        raise AssertionError('system build.prop: ADBE needs BGRA8888 client targets (format 5)')
     gralloc = images.read(vendor, '/lib64/libminigbm_gralloc.so')
     check_elf('minigbm gralloc', gralloc)
     if b'backend_adbe\0' not in gralloc:

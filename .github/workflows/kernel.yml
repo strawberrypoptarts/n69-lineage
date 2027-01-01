@@ -4,8 +4,13 @@
 name: 1 Kernel
 on:
   workflow_dispatch:
+    inputs:
+      android_state_tag:
+        description: Optional completed Android build state; queue images after the kernel passes QEMU
+        default: ""
 permissions:
   contents: write   # publishes the stage
+  actions: write    # optionally queues the matching Android rebuild
 jobs:
   kernel:
     runs-on: ubuntu-24.04
@@ -36,3 +41,12 @@ jobs:
         run: |
           k="$RUNNER_TEMP/kernel"
           bash scripts/publish-stage.sh stage-kernel "$k/Image.gz" "$k/n69.dtb" "$k/config.txt" "$k/initramfs.cpio" "$k/qemu.log"
+      - name: Queue Android rebuild using completed build state
+        if: inputs.android_state_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE_TAG: ${{ inputs.android_state_tag }}
+        run: |
+          [[ $STATE_TAG =~ ^state-n69-[0-9]+$ ]] || { echo "::error::Invalid state tag"; exit 1; }
+          gh run watch "${STATE_TAG##*-}" --exit-status --interval 15
+          gh workflow run android.yml --ref "$GITHUB_REF_NAME" -f goal=images -f stage=1 -f max_stages=6 -f state_tag="$STATE_TAG"

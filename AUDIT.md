@@ -44,3 +44,25 @@ and serial boot logs, not a successful hardware boot test.
 - Rebuild the initramfs as well as the Android images to incorporate every
   change on this audit branch. Do not change the ref of an in-flight relay
   build.
+
+## On-device follow-up: first completed Android boot
+
+ADB confirmed `sys.boot_completed=1`. Power and backlight respond, but SystemUI
+and Launcher3 repeatedly abort with "Failed to importBuffer. Driver is
+uninitialized." The only DRM node is card0 (0660 system:graphics); these apps
+have neither access to that node nor a render node.
+
+This change makes ADBE expose a render node and keeps modesetting on the primary
+node. Minigbm's privileged allocator allocates dumb buffers via card0; app-side
+mappers can import PRIME buffers and map their DMA-BUF file descriptors via the
+render node, using GEM_CLOSE instead of render-forbidden dumb destroy.
+
+The observed SurfaceFlinger target was RGBA8888, while the pinned ADBE primary
+plane accepts XRGB8888 and drmfb translates ABGR8888 to XBGR8888. Configure the
+physical client target as BGRA8888, which can be scanned out as XRGB8888, and
+make drmfb accept it. The importer also excludes the optional metadata fd from
+the list of image planes.
+
+These changes are based on on-device logs and exact pinned sources; they have
+not yet been compiled or hardware-tested. The kernel must be rebuilt for the
+new render minor, followed by incremental Android compilation.

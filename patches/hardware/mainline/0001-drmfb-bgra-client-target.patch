@@ -1,0 +1,45 @@
+--- a/interfaces/graphics/composer/drmfb/DrmFramebufferMinigbm.cpp
++++ b/interfaces/graphics/composer/drmfb/DrmFramebufferMinigbm.cpp
+@@ -42,6 +42,8 @@
+     auto format = handle->format;
+     if (format == DRM_FORMAT_ABGR8888)
+         format = DRM_FORMAT_XBGR8888;
++    else if (format == DRM_FORMAT_ARGB8888)
++        format = DRM_FORMAT_XRGB8888;
+ 
+     // TODO: Consider using drmModeAddFB2WithModifiers
+     if (drmModeAddFB2(fd, handle->width, handle->height,
+@@ -53,7 +55,7 @@
+ 
+ bool addFramebuffer(int fd, buffer_handle_t buffer, uint32_t* id) {
+     auto planes = buffer->numFds;
+-    if (planes < 1 && planes > DRV_MAX_PLANES)
++    if (planes < 1 || planes > DRV_MAX_FDS)
+         return false;
+     if ((buffer->numInts + planes) < static_cast<int>(handle_data_size))
+         return false;
+@@ -62,7 +64,11 @@
+     if (handle->magic != cros_gralloc_magic)
+         return false;
+ 
+-    addFramebuffer(fd, handle, planes, id);
++    // Optional reserved metadata is a separate fd, never a framebuffer plane.
++    if (handle->num_planes < 1 || handle->num_planes > DRV_MAX_PLANES ||
++        handle->num_planes > static_cast<uint32_t>(planes))
++        return false;
++    addFramebuffer(fd, handle, handle->num_planes, id);
+     return true;
+ }
+ 
+--- a/interfaces/graphics/composer/drmfb/DrmComposer.cpp
++++ b/interfaces/graphics/composer/drmfb/DrmComposer.cpp
+@@ -114,7 +114,8 @@
+ 
+     return width == static_cast<uint32_t>(display->width(display->currentMode()))
+         && height == static_cast<uint32_t>(display->height(display->currentMode()))
+-        && format == PixelFormat::RGBA_8888 && dataspace == Dataspace::UNKNOWN
++        && (format == PixelFormat::RGBA_8888 || format == PixelFormat::BGRA_8888)
++        && dataspace == Dataspace::UNKNOWN
+             ? Error::NONE : Error::UNSUPPORTED;
+ }
+ 

@@ -14,6 +14,9 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 
 # Mainline Linux has no ashmem
 PRODUCT_SYSTEM_PROPERTIES += sys.use_memfd=true
+# ADBE advertises XRGB8888, not XBGR8888. BGRA8888 client targets have the
+# right channel layout; drmfb drops the unused alpha byte for scanout.
+PRODUCT_SYSTEM_PROPERTIES += ro.surface_flinger.default_composition_pixel_format=5
 
 # The panel is 1136x640 at 2x (326 ppi). Two cores and software rendering: give services
 # and apps more time before Android counts them as hung.
