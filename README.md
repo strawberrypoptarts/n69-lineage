@@ -2,7 +2,7 @@
 
 Android 15 (Go) on the iPhone SE 1st generation with the TSMC A9, board **n69** (S8003; board
 file `device/apple/n69`), on top of [Orchard Linux](https://orchardlinux.org/)'s Linux 7.4
-kernel (apple-16k, 16 KB pages). **Bring-up build, experimental, not tried on a phone yet.**
+kernel (apple-16k, 16 KB pages). **Experimental bring-up: real hardware reached Android zygote and SurfaceFlinger; the graphical UI is not confirmed yet.**
 
 It is a port of the ideas of [n41-lineage](../n41-lineage) (LineageOS 19.1 on the iPhone 5):
 a first stage in the initramfs that mounts `system.img` and `vendor.img` as loop devices from
@@ -16,7 +16,7 @@ the Linux partition, the kernel and first stage built in their own workflow, and
 | `kernel/` | `android.config` merged over `orchard_apple16k_defconfig` + `build.sh` (Image.gz, DTB) |
 | `initramfs/` | first stage (`init.c`, adapted from n41): `/android/{system,vendor}.img`, logs over USB, test in QEMU |
 | `device/apple/n69/` | the phone: board/product makefiles, init/fstab/ueventd, `wifi/` (BCM43452, brcmfmac), `bluetooth/` (BCM4345, hci0), `audio/` (CS35L19 loudspeaker, HIDL audio 7.1), `sensors/` (AOP accel/gyro via IIO), `light/` (DWI backlight) |
-| `patches/` | `frameworks/opt/net/wifi`: a `n69` vendor HAL slot in `libwifi-hal` |
+| `patches/` | `frameworks/opt/net/wifi`: a `n69` vendor HAL slot in `libwifi-hal`; `external/minigbm`: ADBE dumb-buffer backend |
 | `local_manifests/` | `device/mainline/common`, `hardware/mainline`, `external/linux-firmware-mainline` |
 | `.github/workflows/` | `1 Kernel`, `3 Android` (relay build like the r5q CI), `Installer`, `Probe runner capacity` |
 | `tuxidroid.py`, `devices/n69/port.toml`, `installer/` | host CLI and device-side installer for testers (`install n69`, `start n69`) |
@@ -26,7 +26,9 @@ the Linux partition, the kernel and first stage built in their own workflow, and
 
 - **Graphics**: SwiftShader Vulkan + ANGLE EGL, `minigbm` (AIDL allocator) and the `drmfb`
   composer from `device/mainline/common` (`TARGET_INITIAL_BRINGUP := true`). Orchard's
-  PowerVR driver + Mesa are not used yet.
+  PowerVR driver + Mesa are not used yet. The kernel names its display pipe `adbe` and
+  supports GEM DMA dumb buffers; this fork registers the generic linear dumb backend for it.
+  Actual scanout/format compatibility still needs on-device testing.
 - **Sound**: speaker only, card `iPhone Speaker` (CS35L19). Microphones/earpiece not wired.
 - **Modem/RIL, camera, video decode**: not included yet.
 - **SELinux**: permissive (`androidboot.selinux=permissive`), adb asks nothing.
@@ -34,6 +36,9 @@ the Linux partition, the kernel and first stage built in their own workflow, and
   Scudo as the allocator (`MALLOC_SVELTE=false`, `MALLOC_LOW_MEMORY=false` after the mainline/common
   include: Go's jemalloc aborts on the 16 KB kernel with `Unsupported system page size`). Bionic is
   built without the compile-time `PAGE_SIZE` macro, so Scudo gets the page size at runtime.
+- **64-bit ART**: inherit `core_64_bit_only.mk` before `full_base.mk` so the product
+  selects `zygote64` and `dex2oat64`. Android 15 ART can fall back to imageless
+  execution on 16 KB kernels; do not remove its 4 KB boot-image-loading guard blindly.
 
 ## Test it on a phone (installer)
 
@@ -62,7 +67,7 @@ computer with Orchard's tool installed, and Python 3.11+ on the computer:
   platform layer, tests the result in a chroot under qemu-user (`tests/image-test.sh`), and
   publishes `root.blocks.zst`, `root.map.json`, `release.toml` and `index.toml` as the
   `installer-n69` prerelease. With Orchard's tool that is
-  `orchard install https://github.com/vgs499p/n69-lineage/releases/download/installer-n69/release.toml --device n69`
+  `orchard install https://github.com/strawberrypoptarts/n69-lineage/releases/download/installer-n69/release.toml --no-split`
   (from a computer with Orchard's tool and its apple-16k platform layer; the release is just its
   root, so Orchard supplies the platform layer, install tools and board data). It installs
   Android as its own system through Orchard's USB installer — no Orchard Linux needed first —
@@ -89,7 +94,11 @@ Everything is built on GitHub Actions, started by hand. `versions.env` pins what
 | 3 Android | `check`: reads the makefiles. `parts`: core from source. `hals`: the port's HALs. `images`: `system.img` and `vendor.img` as a relay over jobs; before publishing, `scripts/verify-images.py` checks that libc uses Scudo (not jemalloc) and that sampled system/vendor ELFs are 16 KB aligned | `stage-images` |
 | Probe runner capacity | disk/RAM the free runner really gives after cleanup | none |
 
-Run `1 Kernel` first, then `3 Android` with goal `check`, then `hals`, then `images`.
+Run `1 Kernel` first if the kernel changed, then `3 Android` with goal `images`.
+The fork can restore a compatible prior state release using `state_tag` and
+`state_repo`; external state is read-only, and the installer is queued after
+verified Android images are published. The original kernel, DTB and initramfs
+are unchanged for the first fork build.
 
 ## Licence
 

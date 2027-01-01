@@ -16,6 +16,8 @@ set -euo pipefail
 STATE_DIR=/build/state
 CHUNK=${CHUNK:-1900M}
 mkdir -p "$STATE_DIR"
+# Read an optional source repo; save and next always target this checkout.
+STATE_SOURCE_REPO=${STATE_REPO:-${GITHUB_REPOSITORY:?}}
 
 case ${1:?usage: state.sh meta|restore|save|next} in
 meta)
@@ -27,7 +29,7 @@ meta)
       echo "BUILD_NUMBER=eng.$(date -u +%Y%m%d.%H%M%S)"
     } > "$STATE_DIR/state.env"
   else
-    gh release download "$STATE_TAG" -p pinned.xml -p state.env -p ours.json -D "$STATE_DIR" --clobber
+    gh release download -R "$STATE_SOURCE_REPO" "$STATE_TAG" -p pinned.xml -p state.env -p ours.json -D "$STATE_DIR" --clobber
   fi
   cat "$STATE_DIR/state.env" >> "$GITHUB_ENV"
   cat "$STATE_DIR/state.env"
@@ -35,12 +37,12 @@ meta)
 
 restore)
   : "${STATE_TAG:?}"
-  mapfile -t parts < <(gh release view "$STATE_TAG" --json assets -q '.assets[].name' \
+  mapfile -t parts < <(gh release view -R "$STATE_SOURCE_REPO" "$STATE_TAG" --json assets -q '.assets[].name' \
                         | grep '^out\.tar\.zst\.' | sort)
   (( ${#parts[@]} )) || { echo "::error::No out/ chunks in release $STATE_TAG"; exit 1; }
   echo "Restoring out/ from ${#parts[@]} chunks"
   for p in "${parts[@]}"; do
-    gh release download "$STATE_TAG" -p "$p" -O -
+    gh release download -R "$STATE_SOURCE_REPO" "$STATE_TAG" -p "$p" -O -
   done | zstd -d -T0 | tar -x -C "$(dirname "${OUT_DIR:?}")"
   du -sh "${OUT_DIR:?}" || true
   ;;

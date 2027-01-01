@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zstd e2fsprogs cpio
       - name: Port and device installer tests
-        run: python3 -m unittest tests/test_installer.py -v
+        run: python3 -m unittest tests/test_installer.py tests/test_verify_images.py -v
       - name: Finish hook tests with Orchard's boot-entries
         env:
           GH_TOKEN: ${{ github.token }}

@@ -7,6 +7,7 @@ Checks the things the 16 KB n69 kernel needs and that regressed once already:
   * the images are clean ext4 filesystems;
   * libc.so (in the com.android.runtime APEX on the system image) uses Scudo, not jemalloc
     (jemalloc in Android 15 aborts on a 16 KB page kernel: "Unsupported system page size");
+  * arm64-only zygote, dex2oat64, and the Apple ADBE Minigbm backend are present;
   * the native executables and libraries sampled from both images have every PT_LOAD
     segment aligned to at least 16 KB;
   * when --soong-variables is given (out/soong/soong.<product>.variables on CI,
@@ -132,6 +133,64 @@ def check_libc(images, system, work):
     print('  libc.so: Scudo allocator present, jemalloc absent')
 
 
+def image_props(data):
+    props = {}
+    for line in data.decode().splitlines():
+        line = line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        name, value = line.split('=', 1)
+        if name in props and props[name] != value:
+            raise AssertionError(f'conflicting property {name}: {props[name]!r} vs {value!r}')
+        props[name] = value
+    return props
+
+
+def check_boot_props(props):
+    expected = {
+        'ro.zygote': 'zygote64',
+        'dalvik.vm.dex2oat64.enabled': 'true',
+        'ro.vendor.product.cpu.abilist': 'arm64-v8a',
+        'ro.vendor.product.cpu.abilist32': '',
+    }
+    for key, want in expected.items():
+        if props.get(key) != want:
+            raise AssertionError(f'vendor build.prop: {key}={props.get(key)!r}; expected {want!r}')
+
+
+def check_boot_userspace(images, system, vendor, work):
+    # core_64_bit_only.mk must supply these, not just TARGET_ARCH in BoardConfig.
+    check_boot_props(image_props(images.read(vendor, '/build.prop')))
+    script = images.read(system, '/system/etc/init/hw/init.zygote64.rc')
+    if b'app_process64' not in script:
+        raise AssertionError('init.zygote64.rc does not launch app_process64')
+    check_elf('app_process64', images.read(system, '/system/bin/app_process64'))
+
+    # ART is a compressed APEX on this product, but accept the uncompressed form too.
+    try:
+        apex = images.dump(system, '/system/apex/com.android.art.apex', 'art.apex')
+    except AssertionError:
+        capex = images.dump(system, '/system/apex/com.android.art.capex', 'art.capex')
+        with zipfile.ZipFile(capex) as archive:
+            apex = work / 'art.apex'
+            apex.write_bytes(archive.read('original_apex'))
+    payload = work / 'art_payload.img'
+    with zipfile.ZipFile(apex) as archive:
+        with archive.open('apex_payload.img') as src, payload.open('wb') as dst:
+            shutil.copyfileobj(src, dst)
+    check_elf('ART dex2oat64', images.read(payload, '/bin/dex2oat64'))
+    print('  arm64-only zygote, dex2oat64 enabled, and ART compiler present')
+
+    # The A9 kernel reports DRM driver name "adbe" and has no render node.
+    # Generic Minigbm probes card0; ensure the actual installed library contains
+    # the corresponding backend, rather than only a VINTF declaration.
+    gralloc = images.read(vendor, '/lib64/libminigbm_gralloc.so')
+    check_elf('minigbm gralloc', gralloc)
+    if b'backend_adbe\0' not in gralloc:
+        raise AssertionError('libminigbm_gralloc.so is missing the ADBE DRM backend')
+    print('  Minigbm: backend_adbe present (real allocation still requires hardware testing)')
+
+
 def check_samples(images, system, vendor, work):
     system_files = [
         '/system/bin/init',
@@ -148,6 +207,7 @@ def check_samples(images, system, vendor, work):
         '/bin/hw/android.hardware.light-service.n69',
         '/bin/hw/android.hardware.wifi-service',
         '/bin/hw/android.hardware.graphics.composer@2.1-service.drmfb',
+        '/bin/hw/android.hardware.graphics.allocator-service.minigbm',
         '/bin/hw/android.hardware.sensors@1.0-service',
     ]
     checked = 0
@@ -212,6 +272,7 @@ def main():
         print(f'Checking {a.system.name} and {a.vendor.name}')
         check_libc(images, a.system, Path(tmp))
         check_samples(images, a.system, a.vendor, Path(tmp))
+        check_boot_userspace(images, a.system, a.vendor, Path(tmp))
         if a.soong_variables:
             check_soong(a.soong_variables)
     print('IMAGES VERIFIED')

@@ -1,0 +1,30 @@
+--- a/drv.c
++++ b/drv.c
+@@ -55,6 +55,7 @@
+ extern const struct backend backend_virtgpu;
+ extern const struct backend backend_udl;
+ extern const struct backend backend_vkms;
++extern const struct backend backend_adbe;
+ 
+ extern const struct backend backend_mock;
+ 
+@@ -74,7 +75,7 @@
+ 	&backend_evdi,	    &backend_komeda,	&backend_marvell, &backend_mediatek,
+ 	&backend_meson,	    &backend_nouveau,	&backend_radeon,  &backend_rockchip,
+ 	&backend_sun4i_drm, &backend_synaptics, &backend_udl,	  &backend_virtgpu,
+-	&backend_vkms,	    &backend_mock
++	&backend_vkms,	    &backend_adbe,	&backend_mock
+ };
+ 
+ void drv_preload(bool load)
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -74,6 +74,8 @@
+ INIT_DUMB_DRIVER(synaptics)
+ INIT_DUMB_DRIVER(udl)
+ INIT_DUMB_DRIVER(vkms)
++/* Apple ADBE implements GEM DMA dumb buffers and linear PRIME sharing. */
++INIT_DUMB_DRIVER(adbe)
+ 
+ #ifndef DRV_ROCKCHIP
+ INIT_DUMB_DRIVER(rockchip)

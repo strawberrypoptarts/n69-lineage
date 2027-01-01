@@ -10,7 +10,7 @@ android = "15"
 
 # Where the builds are: releases of the public repository with the port's source.
 [builds]
-repo = "vgs499p/n69-lineage"
+repo = "strawberrypoptarts/n69-lineage"
 kernel = "stage-kernel"             # Image.gz, n69.dtb, initramfs.cpio
 images = "stage-images"             # system.img.zst, vendor.img.zst
 

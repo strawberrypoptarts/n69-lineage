@@ -20,6 +20,11 @@ include device/mainline/common/optional/options.mk
 # ADB asks nothing, as on the iPhone 5 port: ro.adb.secure=0 and persist.sys.usb.config=adb
 WITH_ADB_INSECURE := true
 
+# A 64-bit-only build must inherit this *before* core_minimal (via full_base).
+# Otherwise core_minimal chooses ro.zygote=zygote32, and odrefresh tries the
+# nonexistent dex2oat32 in the arm64-only ART APEX.
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
+
 # AOSP base and LineageOS' Go mini phone set
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
 PRODUCT_TYPE := go
