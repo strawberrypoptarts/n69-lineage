@@ -30,11 +30,9 @@ jobs:
           make -C "$RUNNER_TEMP/kernel/linux" ARCH=arm64 LLVM="$LLVM" headers_install INSTALL_HDR_PATH="$RUNNER_TEMP/uapi" >/dev/null
           UAPI="$RUNNER_TEMP/uapi/include" LOG="$RUNNER_TEMP/kernel/qemu.log" \
             bash initramfs/test.sh "$RUNNER_TEMP/kernel/Image.gz" "$RUNNER_TEMP/kernel/initramfs.cpio"
-      - if: always()
+      - name: Publish tested kernel and initramfs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd "$RUNNER_TEMP/kernel"; files=()
-          for f in Image.gz n69.dtb config.txt initramfs.cpio qemu.log; do [[ ! -f $f ]] || files+=("$PWD/$f"); done
-          (( ${#files[@]} )) || exit 0
-          cd "$GITHUB_WORKSPACE" && bash scripts/publish-stage.sh stage-kernel "${files[@]}"
+          k="$RUNNER_TEMP/kernel"
+          bash scripts/publish-stage.sh stage-kernel "$k/Image.gz" "$k/n69.dtb" "$k/config.txt" "$k/initramfs.cpio" "$k/qemu.log"

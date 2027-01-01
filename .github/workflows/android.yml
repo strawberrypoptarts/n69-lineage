@@ -25,6 +25,10 @@ on:
       state_repo:
         description: Optional public repository to read the initial state from (never deleted)
         default: ""
+      refresh_initramfs:
+        description: Rebuild and test the first stage using the existing stage-kernel (only when kernel source/config are unchanged)
+        type: boolean
+        default: false
 permissions:
   contents: write   # temporary state releases
   actions: write    # start the next job
@@ -66,6 +70,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: grep -v '^#' versions.env >> "$GITHUB_ENV"
       - run: bash scripts/install-deps.sh
+      - name: Refresh the initramfs without recompiling the kernel
+        if: inputs.goal == 'images' && inputs.stage == '1' && inputs.refresh_initramfs
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-system-arm cpio
+          k="$RUNNER_TEMP/cached-kernel"
+          mkdir -p "$k"
+          gh release download stage-kernel -p Image.gz -p n69.dtb -p config.txt -D "$k"
+          bash initramfs/build.sh "$k"
+          LOG="$k/qemu.log" bash initramfs/test.sh "$k/Image.gz" "$k/initramfs.cpio"
+          bash scripts/publish-stage.sh stage-kernel "$k/Image.gz" "$k/n69.dtb" "$k/config.txt" "$k/initramfs.cpio" "$k/qemu.log"
       - run: bash scripts/prepare-disk.sh
       - run: bash scripts/state.sh meta
       - run: bash scripts/sync-source.sh
