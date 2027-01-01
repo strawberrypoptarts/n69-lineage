@@ -66,3 +66,19 @@ the list of image planes.
 These changes are based on on-device logs and exact pinned sources; they have
 not yet been compiled or hardware-tested. The kernel must be rebuilt for the
 new render minor, followed by incremental Android compilation.
+
+## On-device follow-up: render node works, BGRA target does not
+
+The rebuilt kernel exposed renderD128 with the expected permissions. ADB
+logcat then showed SurfaceFlinger aborting in RenderEngine:
+"Failed to create a valid texture ... format:5". SwiftShader cannot render
+to the requested BGRA target. Revert the SurfaceFlinger target to RGBA8888.
+
+For ADBE only, drmfb now uses two separately allocated XRGB8888 dumb
+scanout buffers and converts the linear client target into the inactive
+buffer after waiting for the prior page flip. It validates the input
+dimensions, stride, offsets and DMA-BUF size and synchronizes CPU access.
+The normal importer remains in use on other DRM drivers. The exact
+channel conversion loop passed a native test with padded rows and both
+channel orders. The compositor still needs Android compilation and
+hardware testing. This change does not require another kernel build.

@@ -31,15 +31,3 @@
      return true;
  }
  
---- a/interfaces/graphics/composer/drmfb/DrmComposer.cpp
-+++ b/interfaces/graphics/composer/drmfb/DrmComposer.cpp
-@@ -114,7 +114,8 @@
- 
-     return width == static_cast<uint32_t>(display->width(display->currentMode()))
-         && height == static_cast<uint32_t>(display->height(display->currentMode()))
--        && format == PixelFormat::RGBA_8888 && dataspace == Dataspace::UNKNOWN
-+        && (format == PixelFormat::RGBA_8888 || format == PixelFormat::BGRA_8888)
-+        && dataspace == Dataspace::UNKNOWN
-             ? Error::NONE : Error::UNSUPPORTED;
- }
- 
