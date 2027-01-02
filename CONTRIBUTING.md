@@ -13,6 +13,8 @@ First-generation iPhone SE with the TSMC A9 (S8003). The Samsung N69u is outside
 
 Confirm the exact variant and its installed physical RAM before choosing a build. Storage capacity, free memory, CPU architecture and page size cannot override the table. If RAM is unknown, falls outside these tiers or conflicts with the build, stop and report the discrepancy. Examples show targets only. Check board support separately.
 
+Every 1 GB device requires LineageOS 19.1 (Android 12L) with low-memory optimizations. Inherit `go_defaults.mk` before the base product and set `PRODUCT_TYPE := go`. Keep the public name Android 12L.
+
 ## Working with an AI coding agent
 
 Open your fork in a coding agent and ask it to read [AGENTS.md](AGENTS.md). Give it one question and the smallest redacted example that illustrates it. Try this prompt.

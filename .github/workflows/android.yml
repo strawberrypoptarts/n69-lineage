@@ -198,6 +198,7 @@ jobs:
         id: collect
         if: steps.build.outputs.result == 'done' && inputs.goal == 'images'
         run: |
+          python3 scripts/check-ram.py "$DEVICE" "$OUT_DIR/target/product/$DEVICE"
           mkdir images; cd images
           for i in system vendor; do
             f=$OUT_DIR/target/product/n69/$i.img

@@ -19,6 +19,8 @@ Run `python3 scripts/check-ram.py n69` with Python 3.11+ to check the port manif
 
 Confirm the exact variant and its installed physical RAM before choosing a build. Storage capacity, free memory, CPU architecture and page size cannot override the table. If RAM is unknown, falls outside these tiers or conflicts with the build, stop and report the discrepancy. Examples show targets only. Check board support separately.
 
+Every 1 GB device requires LineageOS 19.1 (Android 12L) with low-memory optimizations. Inherit `go_defaults.mk` before the base product and set `PRODUCT_TYPE := go`. Keep the public name Android 12L.
+
 ## GardenDroid installer
 
 Check `gardendroid info --device n69` and `gardendroid devices --device n69`. Follow the [CLI instructions](https://github.com/GardenDroid/gardendroid#readme) for prepared storage and DFU. Back up first. Installation replaces Android or Linux. Keep private data off the device.

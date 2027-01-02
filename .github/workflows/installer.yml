@@ -11,6 +11,8 @@ on:
       - installer/**
       - image/**
       - tools/**
+      - scripts/check-ram.py
+      - scripts/test-low-ram.py
       - tests/**
       - .github/workflows/installer.yml
 permissions:
@@ -22,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/check-ram.py n69
+      - run: python3 scripts/test-low-ram.py
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zstd e2fsprogs cpio
       - name: Port and device installer tests
         run: python3 -m unittest tests/test_installer.py tests/test_verify_images.py -v

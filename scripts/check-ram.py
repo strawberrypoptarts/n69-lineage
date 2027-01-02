@@ -21,7 +21,7 @@ def target(ram):
     raise ValueError(f"Unknown or unsupported physical RAM in MiB: {ram!r}")
 
 
-def check(board):
+def check(board, output=None):
     if not re.fullmatch(r"[a-z0-9_-]+", board):
         raise ValueError("Invalid board")
     folder = ROOT / "devices" / board
@@ -39,10 +39,24 @@ def check(board):
         bool(re.search(r"^\s*PRODUCT_IS_GO\s*:?=\s*true\b", text, re.M)),
         "common_mini_go_phone.mk" in text,
     )
-    if (go and not all(flags)) or (not go and (any(flags) or "go_defaults" in text)):
+    if port["ram_mib"] == 1024:
+        # Android 12L low-memory defaults are independent of the Android 15 Go edition.
+        defaults = re.search(r"(?m)^\s*\$\(call\s+inherit-product,\s*[^\n]*/go_defaults\.mk\s*\)", text)
+        base = re.search(r"(?m)^\s*\$\(call\s+inherit-product,\s*[^\n]*/(?:full_base|core_minimal)\.mk", text)
+        types = re.findall(r"(?m)^\s*PRODUCT_TYPE\s*:?=\s*(\S+)", text)
+        if not defaults or (base and defaults.start() > base.start()) or types != ["go"] or any(flags[1:]):
+            raise ValueError(f"{board} requires go_defaults.mk before the base product and PRODUCT_TYPE := go")
+        if output is not None:
+            values = set()
+            for partition in ("system", "vendor", "product", "system_ext", "odm"):
+                for prop in (output / partition).rglob("build.prop"):
+                    values.update(re.findall(r"(?m)^ro\.config\.low_ram=(\S+)", prop.read_text()))
+            if values != {"true"}:
+                raise ValueError(f"{board} requires ro.config.low_ram=true in the generated build properties")
+    elif (go and not all(flags)) or (not go and (any(flags) or "go_defaults" in text)):
         raise ValueError(f"{product.name} requires Go={go}")
     print(f"{board}: {port['ram_mib']} MiB, LineageOS {version}, Android {android}" + (" Go" if go else ""))
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    check(sys.argv[1], Path(sys.argv[2]) if len(sys.argv) > 2 else None)
