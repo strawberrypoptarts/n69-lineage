@@ -39,13 +39,17 @@ def check(board, output=None):
         bool(re.search(r"^\s*PRODUCT_IS_GO\s*:?=\s*true\b", text, re.M)),
         "common_mini_go_phone.mk" in text,
     )
-    if port["ram_mib"] == 1024:
-        # Android 12L low-memory defaults are independent of the Android 15 Go edition.
+    if port["ram_mib"] in (512, 1024):
+        # Oreo enables low-RAM mode through go_defaults.mk itself.
         defaults = re.search(r"(?m)^\s*\$\(call\s+inherit-product,\s*[^\n]*/go_defaults\.mk\s*\)", text)
         base = re.search(r"(?m)^\s*\$\(call\s+inherit-product,\s*[^\n]*/(?:full_base|core_minimal)\.mk", text)
         types = re.findall(r"(?m)^\s*PRODUCT_TYPE\s*:?=\s*(\S+)", text)
-        if not defaults or (base and defaults.start() > base.start()) or types != ["go"] or any(flags[1:]):
-            raise ValueError(f"{board} requires go_defaults.mk before the base product and PRODUCT_TYPE := go")
+        if not defaults or (base and defaults.start() > base.start()):
+            raise ValueError(f"{board} requires go_defaults.mk before the base product")
+        if any(flags[1:]):
+            raise ValueError(f"{board} cannot use the Android 15 Go product")
+        if types != ["go"] and (android == "12L" or types):
+            raise ValueError(f"{board} requires PRODUCT_TYPE := go when selecting a product type")
         if output is not None:
             values = set()
             for partition in ("system", "vendor", "product", "system_ext", "odm"):
@@ -55,6 +59,8 @@ def check(board, output=None):
                 raise ValueError(f"{board} requires ro.config.low_ram=true in the generated build properties")
     elif (go and not all(flags)) or (not go and (any(flags) or "go_defaults" in text)):
         raise ValueError(f"{product.name} requires Go={go}")
+    if android == "8.1":
+        android = "8.1 Oreo"
     print(f"{board}: {port['ram_mib']} MiB, LineageOS {version}, Android {android}" + (" Go" if go else ""))
 
 
