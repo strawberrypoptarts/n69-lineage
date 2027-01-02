@@ -11,6 +11,8 @@
 set -euo pipefail
 : "${SRC:?}" "${LINEAGE_BRANCH:?}"
 
+python3 "$(dirname "$0")/check-ram.py" "${DEVICE:-n69}"
+
 STATE_DIR=/build/state
 pinned=$STATE_DIR/pinned.xml
 mkdir -p "$SRC" "$STATE_DIR"

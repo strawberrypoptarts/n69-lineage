@@ -102,7 +102,7 @@ def tree(p, folder, stage, busybox):
 
 
 def title(p):
-    return f'{p["system"]} {p["version"]} (Android {p["android"]})'
+    return f'{p["system"]} {p["version"]} (Android {p["android"]} Go)'
 
 
 def used(image):

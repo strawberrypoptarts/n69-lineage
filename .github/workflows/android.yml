@@ -82,6 +82,7 @@ jobs:
             gpu)    echo "TARGETS=vulkan.powervr_mesa audio.primary.n69" ;;
           esac >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+      - run: python3 scripts/check-ram.py "$DEVICE"
       - run: grep -v '^#' versions.env >> "$GITHUB_ENV"
       - run: bash scripts/install-deps.sh
       - name: Install host tools for the isolated Mesa experiment

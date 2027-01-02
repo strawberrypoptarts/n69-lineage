@@ -2,9 +2,22 @@
 
 [Latest installer](https://github.com/GardenDroid/gardendroid/releases/latest) · [Hardware status](https://gardendroid.github.io/devices/iphonese1.html) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Bring-up guide](https://gardendroid.github.io/bring-up.html)
 
-Android 15 (Go) on the iPhone SE 1st generation with the TSMC A9, board **n69** (S8003; board
+Android 15 Go on the iPhone SE 1st generation with the TSMC A9, board **n69** (S8003; board
 file `device/apple/n69`), on top of [Orchard Linux](https://orchardlinux.org/)'s Linux 7.4
 kernel (apple-16k, 16 KB pages). **Experimental.** [A device photo](https://gardendroid.github.io/assets/img/iphonese1-photo.jpg) shows Android Settings on N69 build 22.2-20270101. Physical installation through the new CLI remains unverified.
+
+## Device builds by RAM
+
+Run `python3 scripts/check-ram.py n69` with Python 3.11+ to check the port manifest, branch and product flags before building.
+
+| Physical RAM | LineageOS | Android | Examples |
+| --- | --- | --- | --- |
+| 4 GB or more | 22.2 | Android 15 | iPhone XS, iPad Pro 12.9-inch (2015) |
+| 2–3 GB | 22.2 | Android 15 Go | iPhone 6s, iPad 7 |
+| 1 GB | 19.1 | Android 12L | iPhone 5s, iPad 4 |
+| 512 MB | 15.1 | Android 8.1 Oreo | iPhone 4s, iPad 2 |
+
+Confirm the exact variant and its installed physical RAM before choosing a build. Storage capacity, free memory, CPU architecture and page size cannot override the table. If RAM is unknown, falls outside these tiers or conflicts with the build, stop and report the discrepancy. Examples show targets only. Check board support separately.
 
 ## GardenDroid installer
 

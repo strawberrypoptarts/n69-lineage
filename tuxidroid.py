@@ -82,7 +82,7 @@ def download(asset, target):
 def conf(p):
     """What install.sh reads: one name=value a line; only "needs" repeats."""
     boot = p['boot']
-    values = [('board', p['board']), ('title', f'{p["system"]} {p["version"]} (Android {p["android"]})'),
+    values = [('board', p['board']), ('title', f'{p["system"]} {p["version"]} (Android {p["android"]} Go)'),
               ('version', p['version'])]
     values += [(k, boot[k]) for k in ('kernel', 'dtb', 'initramfs', 'architecture', 'free_mib', 'options')]
     if boot.get('compatible'):

@@ -1,5 +1,6 @@
 # One file describes a port. The same layout as the n41 port's devices/n41/port.toml.
 schema = 1
+ram_mib = 2048
 board = "n69"                       # as Orchard's tool names it
 name = "iPhone SE (TSMC)"
 status = "experimental"             # started | experimental | daily

@@ -1,5 +1,16 @@
 # N69 device port
 
+## Device builds by RAM
+
+| Physical RAM | LineageOS | Android | Examples |
+| --- | --- | --- | --- |
+| 4 GB or more | 22.2 | Android 15 | iPhone XS, iPad Pro 12.9-inch (2015) |
+| 2–3 GB | 22.2 | Android 15 Go | iPhone 6s, iPad 7 |
+| 1 GB | 19.1 | Android 12L | iPhone 5s, iPad 4 |
+| 512 MB | 15.1 | Android 8.1 Oreo | iPhone 4s, iPad 2 |
+
+Confirm the exact variant and its installed physical RAM before choosing a build. Storage capacity, free memory, CPU architecture and page size cannot override the table. If RAM is unknown, falls outside these tiers or conflicts with the build, stop and report the discrepancy. Examples show targets only. Check board support separately.
+
 Read README.md and CONTRIBUTING.md before editing. First-generation iPhone SE with the TSMC A9 (S8003). The Samsung N69u is outside this port. Keep the 16 KB arm64 ABI and the experimental PowerVR image distinct from the software graphics build.
 
 Run `python3 -m unittest discover tests` from the repository root. For graphics changes, include the image tag, renderer and whether visible artifacts reproduce. For storage changes, test rejection on mismatched boards and preserve the no-resize default.

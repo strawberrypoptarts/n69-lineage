@@ -41,7 +41,7 @@ jobs:
       - name: Package separate PowerVR test installer
         run: |
           python3 tools/make-image.py n69 in out --layer platform-apple-16k.tar.gz \
-            --build 22.2-powervr-test-${GPU_RUN} --name 'LineageOS 22.2 (Android 15) - PowerVR test' \
+            --build 22.2-powervr-test-${GPU_RUN} --name 'LineageOS 22.2 (Android 15 Go) - PowerVR test' \
             --url "https://github.com/${{ github.repository }}/releases/download/installer-n69-gpu-test"
           cat out/release.toml
       - name: Verify installer image and finish protocol

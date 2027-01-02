@@ -36,7 +36,7 @@ cp "$from/n69.dtb" "$files/$version/s8003-n69.dtb"
 cp "$from/initramfs.cpio" "$files/$version/initrd"
 # No fbcon=map:9: the screen shows why a start failed
 cat > "$entry.tmp" <<X
-title LineageOS (Android 15)
+title LineageOS (Android 15 Go)
 version $version
 sort-key lineage
 linux /$token/$version/linux
