@@ -2,6 +2,14 @@
 
 First-generation iPhone SE with the TSMC A9 (S8003). The Samsung N69u is outside this port. Keep the 16 KB arm64 ABI and the experimental PowerVR image distinct from the software graphics build.
 
+## Working with an AI coding agent
+
+Open your fork in a coding agent and ask it to read [AGENTS.md](AGENTS.md). Give it one question and the smallest redacted example that illustrates it. Try this prompt.
+
+> Investigate why the N69 backlight responds but the Android brightness slider still needs verification. Trace the slider through the light service to the backlight driver. Propose a repeatable test on S8003.
+
+Review the diff and test output before submitting. Mention what the agent did and what you verified yourself. For a phone trial, follow the [bring-up guide](https://gardendroid.github.io/bring-up.html) and include the board, build and observed behavior.
+
 ## Report a result
 
 Check the [device directory](https://gardendroid.github.io/devices/iphonese1.html), then [file a report](https://github.com/GardenDroid/gardendroid/issues/new). Include board, capacity, iOS version, host OS, image tag, steps, expected result, observed result and repeat count. For a quirk, give the trigger, symptom and recovery. Redact private information before sharing evidence.

@@ -1,6 +1,6 @@
 # LineageOS 22.2 for the iPhone SE (S8003)
 
-[Latest installer](https://github.com/GardenDroid/gardendroid/releases/latest) · [Hardware status](https://gardendroid.github.io/devices/iphonese1.html) · [Contribute](CONTRIBUTING.md) · [Bring-up guide](https://gardendroid.github.io/bring-up.html)
+[Latest installer](https://github.com/GardenDroid/gardendroid/releases/latest) · [Hardware status](https://gardendroid.github.io/devices/iphonese1.html) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Bring-up guide](https://gardendroid.github.io/bring-up.html)
 
 Android 15 (Go) on the iPhone SE 1st generation with the TSMC A9, board **n69** (S8003; board
 file `device/apple/n69`), on top of [Orchard Linux](https://orchardlinux.org/)'s Linux 7.4
