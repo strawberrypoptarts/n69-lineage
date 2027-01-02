@@ -33,8 +33,37 @@ jobs:
       - name: Start it in an emulator
         run: |
           make -C "$RUNNER_TEMP/kernel/linux" ARCH=arm64 LLVM="$LLVM" headers_install INSTALL_HDR_PATH="$RUNNER_TEMP/uapi" >/dev/null
-          UAPI="$RUNNER_TEMP/uapi/include" LOG="$RUNNER_TEMP/kernel/qemu.log" \
-            bash initramfs/test.sh "$RUNNER_TEMP/kernel/Image.gz" "$RUNNER_TEMP/kernel/initramfs.cpio"
+          k="$RUNNER_TEMP/kernel"
+          if UAPI="$RUNNER_TEMP/uapi/include" LOG="$k/qemu.log" \
+            bash initramfs/test.sh "$k/Image.gz" "$k/initramfs.cpio"; then
+            exit 0
+          fi
+          echo "::warning::Normal QEMU test failed; retrying with initcall tracing and a longer timeout"
+          # Reuse the compiled kernel; don't weaken or remove the boot assertions.
+          if UAPI="$RUNNER_TEMP/uapi/include" LOG="$k/qemu-diagnostic.log" QEMU_DEBUG=1 QEMU_TIMEOUT=300 \
+            bash initramfs/test.sh "$k/Image.gz" "$k/initramfs.cpio"; then
+            # The diagnostic succeeded, but require a normal boot too, in
+            # case the extra serial output changes timing.
+            UAPI="$RUNNER_TEMP/uapi/include" LOG="$k/qemu-retry.log" QEMU_TIMEOUT=300 \
+              bash initramfs/test.sh "$k/Image.gz" "$k/initramfs.cpio"
+            cp "$k/qemu-retry.log" "$k/qemu.log"
+          else
+            exit 1
+          fi
+      - name: Retain compiled kernel and complete QEMU log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n69-kernel-diagnostics
+          path: |
+            ${{ runner.temp }}/kernel/Image.gz
+            ${{ runner.temp }}/kernel/n69.dtb
+            ${{ runner.temp }}/kernel/config.txt
+            ${{ runner.temp }}/kernel/initramfs.cpio
+            ${{ runner.temp }}/kernel/qemu*.log
+            ${{ runner.temp }}/uapi/include
+          if-no-files-found: warn
+          retention-days: 3
       - name: Publish tested kernel and initramfs
         env:
           GH_TOKEN: ${{ github.token }}

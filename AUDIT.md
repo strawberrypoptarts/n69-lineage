@@ -407,3 +407,10 @@ VIDEOBUF2_V4L2 and the core remained modular. Patch the ISP Kconfig to
 select VIDEOBUF2_CORE as well, and require both symbols built-in in the
 checked Android configuration. The ISP supplies its own memory operations;
 no need to enable the unrelated DMA-contig/SG allocators built-in.
+
+Kernel run 53226585309 linked successfully; its QEMU smoke test failed before
+reaching TEST RESULT PASS. The old test printed only three matching serial
+lines, not the cause. Keep full serial output, retry the identical compiled
+kernel with initcall tracing, retain diagnostics and bootable artifacts on
+failure, and require the normal smoke test to pass before release publication.
+No cause for this boot failure has been demonstrated yet.

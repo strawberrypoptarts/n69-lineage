@@ -23,13 +23,21 @@ image_of "$w/d" "$w/p1" 64M
   printf '\125\252'; head -c $((2047 * 512)) /dev/zero; cat "$w/p1"; } > "$w/disk.img"
 # -cpu max: cortex-a57 in QEMU does not advertise the 16 KB granule (TGran16=0), and a
 # CONFIG_ARM64_16K_PAGES kernel halts in its first instructions without a word.
-timeout 150 qemu-system-aarch64 -M virt -cpu max -smp 2 -m 1024 -nographic -nic none -no-reboot \
+extra=""
+if [[ ${QEMU_DEBUG:-0} == 1 ]]; then
+    extra=" initcall_debug loglevel=8 ignore_loglevel"
+fi
+timeout "${QEMU_TIMEOUT:-150}" qemu-system-aarch64 -M virt -cpu max -smp 2 -m 1024 -nographic -nic none -no-reboot \
   -kernel "$image" -initrd "$initramfs" \
   -drive "file=$w/disk.img,format=raw,if=none,id=d" -device virtio-blk-device,drive=d \
-  -append "console=ttyAMA0 loglevel=7 printk.devkmsg=on panic=1 root=PARTUUID=4e343100-01 n69.dir=/android" > "$w/log" 2>&1 || true
+  -append "console=ttyAMA0 loglevel=7 printk.devkmsg=on panic=1 root=PARTUUID=4e343100-01 n69.dir=/android$extra" > "$w/log" 2>&1 || true
 grep -aE 'n69-init|TEST|panic|Oops|rust' "$w/log" || tail -40 "$w/log"
 [[ -z ${LOG:-} ]] || cp "$w/log" "$LOG"
-grep -aq 'TEST RESULT PASS' "$w/log"
+if ! grep -aq 'TEST RESULT PASS' "$w/log"; then
+    echo "QEMU did not reach TEST RESULT PASS; last 180 serial lines:" >&2
+    tail -180 "$w/log" >&2
+    exit 1
+fi
 # The log the first stage keeps, as another system would find it after the restart
 dd if="$w/disk.img" of="$w/after" bs=512 skip=2048 status=none
 e2fsck -fy "$w/after" > /dev/null || true
