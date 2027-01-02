@@ -25,4 +25,9 @@
         <version>1.0</version>
         <interface><name>ISensors</name><instance>default</instance></interface>
     </hal>
+    <hal format="aidl">
+        <name>android.hardware.camera.provider</name>
+        <version>1</version>
+        <fqname>ICameraProvider/external/0</fqname>
+    </hal>
 </manifest>

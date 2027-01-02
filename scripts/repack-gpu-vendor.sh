@@ -6,7 +6,8 @@ set -euo pipefail
 : "${GITHUB_WORKSPACE:?}"
 folder=$(realpath "${1:?fetched stage folder}")
 driver=$(realpath "${2:?tested PowerVR HAL}")
-audio=$(realpath "${3:?updated audio HAL}")
+audio=""
+if [[ -n ${3:-} ]]; then audio=$(realpath "$3"); fi
 work=$(mktemp -d)
 mnt="$work/mnt"; img="$work/vendor.img"
 mkdir "$mnt"
@@ -33,7 +34,13 @@ sudo rm "$apex"
 hal="$mnt/lib64/hw/vulkan.powervr_mesa.so"
 sudo cp --preserve=mode,ownership,xattr "$mnt/lib64/hw/gralloc.minigbm.so" "$hal"
 sudo sh -c 'cat "$1" > "$2"' _ "$driver" "$hal"
-sudo sh -c 'cat "$1" > "$2"' _ "$audio" "$mnt/lib64/hw/audio.primary.n69.so"
+if [[ -n "$audio" ]]; then
+    sudo sh -c 'cat "$1" > "$2"' _ "$audio" "$mnt/lib64/hw/audio.primary.n69.so"
+else
+    # Retain the audio from the matching newly built Android image.
+    sudo cp "$mnt/lib64/hw/audio.primary.n69.so" "$work/audio-original.so"
+    audio="$work/audio-original.so"
+fi
 sudo python3 - "$mnt/build.prop" <<'PY'
 from pathlib import Path
 import sys

@@ -1,0 +1,28 @@
+Report the physical NVMe namespace size rather than counting loop images twice.
+
+--- a/VoldNativeService.cpp
++++ b/VoldNativeService.cpp
+@@ -28,6 +28,7 @@
+ #include <utils/Trace.h>
+ 
+ #include <stdio.h>
++#include <stdint.h>
+ #include <fstream>
+ #include <thread>
+ 
+@@ -952,6 +952,15 @@
+ 
+ binder::Status VoldNativeService::getStorageSize(int64_t* storageSize) {
+     ENFORCE_SYSTEM_OR_ROOT;
++    // n69: Android's system/vendor loop images share the NVMe filesystem.
++    // Counting their sizes again can round a 16 GB drive up to 32 GB.
++    // Linux reports block-device sizes in 512-byte sectors, even on 4K disks.
++    std::ifstream sectorsFile("/sys/block/nvme0n1/size");
++    int64_t sectors = 0;
++    if (sectorsFile >> sectors && sectors > 0 && sectors <= INT64_MAX / 512) {
++        *storageSize = sectors * 512;
++        return binder::Status::ok();
++    }
+     return translate(GetStorageSize(storageSize));
+ }
+ 

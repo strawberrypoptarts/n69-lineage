@@ -16,7 +16,9 @@ TARGET_BLUETOOTH_HAL := none
 TARGET_CAMERA_PROVIDER_HAL := none
 TARGET_LIGHT_HAL := none
 TARGET_SUPPORTS_USB_ACCESSORY_MODE := false
-TARGET_HAS_VIBRATOR := false
+# PWM-vibrator exports FF_RUMBLE; mainline GloDroid discovers it over evdev.
+TARGET_HAS_VIBRATOR := true
+TARGET_VIBRATOR_HAL := glodroid
 include device/mainline/common/optional/options.mk
 
 # ADB asks nothing, as on the iPhone 5 port: ro.adb.secure=0 and persist.sys.usb.config=adb

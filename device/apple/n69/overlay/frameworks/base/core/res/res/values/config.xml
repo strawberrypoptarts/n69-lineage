@@ -2,4 +2,7 @@
 <resources>
     <!-- The A9 PowerVR driver supports RGBA8888 rendering but not RGB565 color attachments. -->
     <bool name="config_use16BitTaskSnapshotPixelFormat">false</bool>
+    <!-- The physical Home key does not replace edge-back gesture navigation.
+         SystemUI never attaches EdgeBackGestureHandler if there is no navigation bar. -->
+    <bool name="config_showNavigationBar">true</bool>
 </resources>

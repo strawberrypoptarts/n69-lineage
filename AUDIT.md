@@ -334,3 +334,69 @@ correct CPU-visible green/blue pixels and correct sampled composition.
 This is the driver artifact to use for the next experimental installer.
 The complete Android UI with the snapshot, real health, FUSE and media
 extractor fixes is not tested until a new combined image boots.
+
+### 16 GB n69 hardware audit (2027-01-01)
+
+Observed on the running PowerVR test image, without rebuilding or flashing:
+
+- Physical NVMe namespace reports 31,250,000 512-byte sectors (16,000,000,000
+  bytes), while vold advertises 32,000,000,000 bytes. Android's loop-mounted
+  images share the same backing NVMe. The n69 vold patch reads the physical
+  namespace size, falling back to the previous implementation if unavailable.
+- Lineage's home action value 2 means recent apps; the live Lineage settings
+  provider accepted it. The lineage-sdk patch also advertises Home and makes
+  double-tap recents the default. Physical double-tap still needs testing.
+- Gestural navigation mode 2 was active but config_showNavigationBar was false
+  and EdgeBackGestureHandler was unattached/disabled. Enable the navigation
+  bar in the existing resource overlay, to be tested after rebuild.
+- Audio policy used non-fixed speaker volume and differing attenuation values,
+  but the custom HAL returned ENOSYS for stream volume. Added bounded software
+  channel gain for direct volume requests, without increasing amplifier gain.
+  Actual loudness response still requires listening tests.
+- Camera firmware files exist; the ISP platform device is unbound and there
+  are no V4L2 capture nodes. The pinned kernel ISP driver was configured as
+  a module that the Android image doesn't ship. Enable built-in media/ISP and
+  late reprobe. The pinned A9 ISP is NV12 with 64-byte row padding, whereas
+  the AIDL external HAL only accepted MJPEG/Z16. Add NV12 support with
+  stride/size validation and retain camera mute. External camera provider
+  and permission XML are enabled. This is experimental camera enumeration
+  and capture, not a complete native front/rear metadata or controls port.
+- The correct haptic actuator is PWM-vibrator, not speaker audio. Orchard
+  Linux PR #798 supplies the board nodes, supported PWM controller and
+  constrained duty cycle; port its code/DT changes and explicitly enable
+  PWM and FF_RUMBLE built-in. Switch Android to the GloDroid FF HAL and
+  stop advertising amplitude/composition capabilities it cannot implement.
+- Android thermal service reported HAL Ready: false. Kernel zones reported
+  about 49–53 C SoC, with battery up to 40.4 C. USB advertised 500 mA,
+  and net battery current was sometimes negative. Kernel charger reduces
+  current at 40 C and disables charge at 45 C; preserve these protections.
+  A new V3 read-only thermal HAL reports real zones, thresholds and cooling
+  states. Antutu's incorrect temperature is not proof of a sensor defect.
+  Mainline suspend_blocker is running and a third-party battery-monitor app
+  held a partial wake lock. The app was force-stopped with user consent.
+  Later the battery read 37.8 C and +339 mA. Rooted ADB was unavailable, so
+  suspend/wake has not been tested. Add an opt-in suspend property, default
+  off, for an explicit future test; do not change the charge-current ceiling.
+- Physical poses confirmed raw X negative with Home at right, raw Y negative
+  upright, raw Z negative screen up. Negate all accelerometer axes to match
+  Android; keep gyro transform unchanged until separate angular verification.
+- Live Discord GIF reproduction showed c2.android.avc.decoder with raw
+  pixel format 35 followed by an HWUI RenderThread fatal:
+  Invalid GrBackendTexture, 512x498 (previous 512x270 and 384x374).
+  G5P does not implement multiplanar YUV sampling. Add n69-only TextureView
+  compatibility: acquire producer fence on CPU, map nonprotected 8-bit YUV
+  planes, convert to immutable RGBA, then let Skia draw normally using GPU.
+  Skip unmap-able/protected frames rather than trying to import unsupported
+  YUV. This is a targeted software conversion, not hardware YUV support,
+  and is not yet device-tested. Add optional synthetic AHB tests for
+  media-sized RGBA sampling and YUV plane write/read mapping.
+- Roblox black character materials remain undiagnosed. The GIF fix is not
+  evidence that 3D material rendering is fixed. Avoid driver-wide capability
+  changes without a reproducible texture/shader failure. Add an optional ETC1
+  sampling color check to isolate one possible compressed texture issue.
+
+Validation: source patch dry-runs against matching Lineage and pinned kernel
+files, host thermal threshold unit test, XML parsing, git diff --check,
+installer finish/image verification tests (11 passed, 2 skipped). The
+remaining installer suite requires Python >=3.11 (host uses 3.9). The
+combined Android and kernel changes are not compiled or boot-tested.

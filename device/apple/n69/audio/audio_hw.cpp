@@ -8,7 +8,7 @@
  *
  * The n69 uses apple,s8000-mca-tdm, whose normal playback PCM is mono S16_LE.
  * Keep Android stereo and mix into one physical channel per frame.
- * Volume is Android's own, in software; the amplifier's gain is set once. When there is no
+ * Volume is applied in software; the amplifier's gain is set once. When there is no
  * card, writes take as long as playing would: Android's mixer and every app that waits for
  * it depend on that.
  */
@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 
 #include <cutils/properties.h>
@@ -58,6 +59,8 @@ struct Out {
     pcm* sound = nullptr;
     bool awake = false;
     bool complained = false;
+    float left_volume = 1.0f;
+    float right_volume = 1.0f;
     uint64_t written = 0;           // frames since the stream was opened
     uint64_t written_awake = 0;     // frames since the last standby
     int64_t silent_until = 0;       // without a card: when what was written ends
@@ -178,8 +181,15 @@ int out_dump(const audio_stream* s, int fd) {
 }
 
 uint32_t out_latency(const audio_stream_out*) { return kPeriods * kPeriod * 1000 / kRate; }
-// Android mixes the volume itself
-int out_set_volume(audio_stream_out*, float, float) { return -ENOSYS; }
+// Also honor volume requests routed directly to the HAL, preserving mixer volume.
+int out_set_volume(audio_stream_out* s, float left, float right) {
+    if (!std::isfinite(left) || !std::isfinite(right)) return -EINVAL;
+    Out* out = out_of(s);
+    std::lock_guard<std::mutex> guard(out->lock);
+    out->left_volume = std::clamp(left, 0.0f, 1.0f);
+    out->right_volume = std::clamp(right, 0.0f, 1.0f);
+    return 0;
+}
 
 ssize_t out_write(audio_stream_out* s, const void* buffer, size_t bytes) {
     Out* out = out_of(s);
@@ -195,7 +205,8 @@ ssize_t out_write(audio_stream_out* s, const void* buffer, size_t bytes) {
             for (size_t done = 0; done < frames;) {
                 size_t n = std::min<size_t>(256, frames - done);
                 for (size_t i = 0; i < n; i++) {
-                    int mix = (in[2 * (done + i)] + in[2 * (done + i) + 1]) / 2;
+                    const float mix = (in[2 * (done + i)] * out->left_volume +
+                                       in[2 * (done + i) + 1] * out->right_volume) * 0.5f;
                     mono[i] = static_cast<int16_t>(mix);
                 }
                 if (pcm_write(out->sound, mono, n * kSpeakerFrameBytes)) {

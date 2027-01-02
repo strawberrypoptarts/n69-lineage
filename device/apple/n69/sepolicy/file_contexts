@@ -4,3 +4,4 @@
 /dev/dri/renderD129                  u:object_r:gpu_device:s0
 /vendor/bin/hw/android\.hardware\.bluetooth@1\.1-service\.n69  u:object_r:hal_bluetooth_btlinux_exec:s0
 /vendor/bin/hw/android\.hardware\.light-service\.n69  u:object_r:hal_light_default_exec:s0
+/vendor/bin/hw/android\.hardware\.thermal-service\.n69 u:object_r:hal_thermal_default_exec:s0

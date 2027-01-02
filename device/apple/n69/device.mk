@@ -27,7 +27,8 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=320 \
     vendor.hwc.drm.device=adbe \
     ro.hw_timeout_multiplier=3 \
-    wifi.interface=wlan0
+    wifi.interface=wlan0 \
+    persist.vendor.n69.allow_suspend=0
 
 # Time for a frame, as on the iPhone 5 port
 PRODUCT_VENDOR_PROPERTIES += \
@@ -65,6 +66,15 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
+
+# Experimental A9 camera bridge: the pinned ISP outputs NV12, handled by
+# our external camera provider patch. Front/back metadata is not yet implemented.
+PRODUCT_PACKAGES += android.hardware.camera.provider-V1-external-service
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml
+
+# Real Linux thermal sensors/cooling state; kernel handles safety.
+PRODUCT_PACKAGES += android.hardware.thermal-service.n69
 
 # Light: the DWI backlight controller (apple-dwi-bl), AIDL light HAL
 PRODUCT_PACKAGES += \

@@ -213,6 +213,7 @@ static void retry_early_firmware(void)
     reprobe("platform", "20ae00000.dma-controller", "apple-sio", "s8000-smartio.bin");
     reprobe("spi", "spi2.0", "apple-z2", "n69-fwstart.z2fw");
     reprobe("platform", "201000000.gpu", "powervr", "gfx-s8003.bin");
+    reprobe("platform", "205b00000.isp", "t8010-isp", "isp-s8000.bin");
     put(path, "/vendor/firmware");
 }
 

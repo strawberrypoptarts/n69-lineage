@@ -214,6 +214,173 @@ int main(void) {
         if (!sampled) { fprintf(stderr, "Shared buffer sampling failed\n"); return 1; }
         printf("PASS: ANGLE samples Android shared graphics buffer for composition\n");
         if (!upload_verified || !gl_verified) return 1;
+        // Sample-only CPU-written Android buffers model the non-render-target
+        // image imports used by animated media. Exercise the sizes from the
+        // Discord RenderThread crash, without requiring Discord or an account.
+        if (getenv("N69_TEST_MEDIA_AHB")) {
+            const unsigned sizes[][2] = {{512, 270}, {384, 374}};
+            for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+                AHardwareBuffer_Desc media = {
+                    .width = sizes[i][0], .height = sizes[i][1], .layers = 1,
+                    .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+                    .usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+                             AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE,
+                };
+                AHardwareBuffer *buffer = NULL;
+                r = AHardwareBuffer_allocate(&media, &buffer);
+                if (r || !buffer) {
+                    fprintf(stderr, "Media AHB allocation %ux%u: %d\n",
+                            media.width, media.height, r); return 1;
+                }
+                AHardwareBuffer_describe(buffer, &media);
+                void *pixels = NULL;
+                r = AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
+                                         -1, NULL, &pixels);
+                if (r || !pixels) { fprintf(stderr, "Media AHB lock: %d\n", r); return 1; }
+                for (unsigned y = 0; y < media.height; ++y) {
+                    for (unsigned x = 0; x < media.width; ++x) {
+                        unsigned char *q = (unsigned char *)pixels +
+                            ((size_t)y * media.stride + x) * 4;
+                        q[0] = 32; q[1] = 192; q[2] = 96; q[3] = 255;
+                    }
+                }
+                if (AHardwareBuffer_unlock(buffer, NULL)) return 1;
+                EGLClientBuffer media_client = get_native(buffer);
+                EGL_CHECK(media_client != NULL);
+                EGLImageKHR media_image = create_image(dpy, EGL_NO_CONTEXT,
+                    EGL_NATIVE_BUFFER_ANDROID, media_client, attrs);
+                EGL_CHECK(media_image != EGL_NO_IMAGE_KHR);
+                GLuint media_tex;
+                glGenTextures(1, &media_tex); glBindTexture(GL_TEXTURE_2D, media_tex);
+                image_texture(GL_TEXTURE_2D, media_image);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glFinish();
+                glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                GLenum media_err = glGetError();
+                printf("Media AHB %ux%u stride %u: RGBA %u %u %u %u, GL error 0x%x\n",
+                       media.width, media.height, media.stride, pixel[0], pixel[1],
+                       pixel[2], pixel[3], media_err);
+                glDeleteTextures(1, &media_tex);
+                destroy_image(dpy, media_image); AHardwareBuffer_release(buffer);
+                if (media_err || abs((int)pixel[0] - 32) > 2 ||
+                    abs((int)pixel[1] - 192) > 2 || abs((int)pixel[2] - 96) > 2 ||
+                    pixel[3] < 253) return 1;
+            }
+            printf("PASS: media-sized CPU-written Android shared textures\n");
+        }
+    }
+
+    // Verify the CPU-accessible YUV path used by the HWUI compatibility patch.
+    // This does not claim that PowerVR itself can sample a multiplanar buffer.
+    if (getenv("N69_TEST_YUV_MAP")) {
+        AHardwareBuffer_Desc yuv = {
+            .width = 512, .height = 498, .layers = 1,
+            .format = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420,
+            .usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+                     AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
+                     AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE,
+        };
+        AHardwareBuffer *buffer = NULL;
+        int result = AHardwareBuffer_allocate(&yuv, &buffer);
+        if (result || !buffer) {
+            fprintf(stderr, "YUV allocation failed: %d\n", result); return 1;
+        }
+        AHardwareBuffer_Planes planes = {0};
+        result = AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
+                                            -1, NULL, &planes);
+        if (result || planes.planeCount != 3) {
+            fprintf(stderr, "YUV write map failed: %d, planes %u\n", result, planes.planeCount);
+            if (!result) AHardwareBuffer_unlock(buffer, NULL);
+            AHardwareBuffer_release(buffer); return 1;
+        }
+        const unsigned char sample[] = {100, 80, 160};
+        for (unsigned i = 0; i < 3; ++i) {
+            unsigned w = i ? yuv.width / 2 : yuv.width;
+            unsigned h = i ? yuv.height / 2 : yuv.height;
+            unsigned char *base = planes.planes[i].data;
+            if (!base || !planes.planes[i].pixelStride ||
+                (size_t)(w - 1) * planes.planes[i].pixelStride + 1 > planes.planes[i].rowStride) {
+                AHardwareBuffer_unlock(buffer, NULL); AHardwareBuffer_release(buffer); return 1;
+            }
+            for (unsigned v = 0; v < h; ++v)
+                for (unsigned u = 0; u < w; ++u)
+                    base[(size_t)v * planes.planes[i].rowStride + (size_t)u * planes.planes[i].pixelStride] = sample[i];
+        }
+        if (AHardwareBuffer_unlock(buffer, NULL)) { AHardwareBuffer_release(buffer); return 1; }
+        result = AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN,
+                                            -1, NULL, &planes);
+        if (result || planes.planeCount != 3) {
+            fprintf(stderr, "YUV read map failed: %d, planes %u\n", result, planes.planeCount);
+            if (!result) AHardwareBuffer_unlock(buffer, NULL);
+            AHardwareBuffer_release(buffer); return 1;
+        }
+        unsigned mismatched = 0;
+        for (unsigned i = 0; i < 3; ++i) {
+            const unsigned w = i ? yuv.width / 2 : yuv.width;
+            const unsigned h = i ? yuv.height / 2 : yuv.height;
+            const unsigned char *base = planes.planes[i].data;
+            printf("YUV plane %u: rowStride=%u pixelStride=%u\n", i,
+                   planes.planes[i].rowStride, planes.planes[i].pixelStride);
+            if (!base || !planes.planes[i].pixelStride ||
+                (size_t)(w - 1) * planes.planes[i].pixelStride + 1 > planes.planes[i].rowStride) {
+                ++mismatched; continue;
+            }
+            for (unsigned v = 0; v < h; ++v)
+                for (unsigned u = 0; u < w; ++u)
+                    mismatched += base[(size_t)v * planes.planes[i].rowStride +
+                                       (size_t)u * planes.planes[i].pixelStride] != sample[i];
+        }
+        if (AHardwareBuffer_unlock(buffer, NULL)) { AHardwareBuffer_release(buffer); return 1; }
+        AHardwareBuffer_release(buffer);
+        if (mismatched) { fprintf(stderr, "YUV map mismatch: %u\n", mismatched); return 1; }
+        printf("PASS: CPU-written YUV420 planes can be read back\n");
+    }
+
+    // Minimal compressed-texture sampling diagnostic for black game materials.
+    // ETC1 individual mode, both subblocks RGB=(8,4,2), modifier table 0,
+    // all indices zero: expected RGB=(138,70,36) for every texel.
+    if (getenv("N69_TEST_ETC1")) {
+        const char *extensions = (const char *)glGetString(GL_EXTENSIONS);
+        if (!extensions || !strstr(extensions, "GL_OES_compressed_ETC1_RGB8_texture")) {
+            fprintf(stderr, "ETC1 extension unavailable\n"); return 1;
+        }
+        GLuint tex, testProgram = glCreateProgram();
+        GLuint testVs = shader(GL_VERTEX_SHADER,
+            "attribute vec2 pos; void main(){gl_Position=vec4(pos,0.,1.);}");
+        GLuint testFs = shader(GL_FRAGMENT_SHADER,
+            "precision mediump float; uniform sampler2D tex; void main(){gl_FragColor=texture2D(tex,vec2(0.375));}");
+        if (!testVs || !testFs) return 1;
+        glAttachShader(testProgram, testVs); glAttachShader(testProgram, testFs);
+        glBindAttribLocation(testProgram, 0, "pos"); glLinkProgram(testProgram);
+        glGetProgramiv(testProgram, GL_LINK_STATUS, &linked);
+        if (!linked) return 1;
+        glUseProgram(testProgram);
+        glUniform1i(glGetUniformLocation(testProgram, "tex"), 0);
+        glActiveTexture(GL_TEXTURE0);
+        glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
+        const unsigned char block[8] = {0x88, 0x44, 0x22, 0, 0, 0, 0, 0};
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_ETC1_RGB8_OES, 4, 4,
+                               0, sizeof(block), block);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, 32, 32);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, triangle);
+        glDrawArrays(GL_TRIANGLES, 0, 3); glFinish();
+        glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+        GLenum etcErr = glGetError();
+        printf("ETC1 sampling: %u %u %u %u, GL error 0x%x\n",
+               pixel[0], pixel[1], pixel[2], pixel[3], etcErr);
+        glDeleteTextures(1, &tex); glDeleteProgram(testProgram);
+        glDeleteShader(testVs); glDeleteShader(testFs);
+        if (etcErr || abs((int)pixel[0] - 138) > 2 ||
+            abs((int)pixel[1] - 70) > 2 || abs((int)pixel[2] - 36) > 2 ||
+            pixel[3] < 253) return 1;
+        printf("PASS: ETC1 compressed texture sampling\n");
     }
 
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

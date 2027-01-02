@@ -238,7 +238,7 @@ jobs:
         run: |
           gh run watch "$GPU_RUN" --exit-status --interval 10
           gh run watch "$KERNEL_RUN" --exit-status --interval 15
-          gh workflow run gpu-installer.yml --ref "$GITHUB_REF_NAME" -f gpu_run="$GPU_RUN"
+          gh workflow run gpu-installer.yml --ref "$GITHUB_REF_NAME" -f gpu_run="$GPU_RUN" -f image_run="$GITHUB_RUN_ID" -f kernel_run="$KERNEL_RUN"
       # A later change then rebuilds only what it touches: run "images" with this state_tag.
       - name: Keep the finished out/
         if: steps.build.outputs.result == 'done' && inputs.goal == 'images'

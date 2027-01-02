@@ -7,10 +7,20 @@ on:
         required: true
         type: string
       audio_run:
-        description: Successful Android HAL build containing corrected audio.primary.n69.so
-        required: true
+        description: Optional older HAL artifact (leave blank to preserve the freshly built audio)
+        required: false
         type: string
-        default: "53181089734"
+        default: ""
+      image_run:
+        description: Matching Android image run (optional for manual repack)
+        required: false
+        type: string
+        default: ""
+      kernel_run:
+        description: Matching kernel run (optional for manual repack)
+        required: false
+        type: string
+        default: ""
 permissions:
   contents: write
   actions: read
@@ -22,6 +32,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GPU_RUN: ${{ inputs.gpu_run }}
       AUDIO_RUN: ${{ inputs.audio_run }}
+      IMAGE_RUN: ${{ inputs.image_run }}
+      KERNEL_RUN: ${{ inputs.kernel_run }}
     steps:
       - uses: actions/checkout@v4
       - name: Installer and filesystem tools
@@ -30,18 +42,30 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends zstd e2fsprogs dosfstools qemu-user-static
       - name: Fetch stable images, kernel and verified test HALs
         run: |
-          [[ "$GPU_RUN" =~ ^[0-9]+$ && "$AUDIO_RUN" =~ ^[0-9]+$ ]]
+          [[ "$GPU_RUN" =~ ^[0-9]+$ ]]
+          if [[ -n "$IMAGE_RUN" || -n "$KERNEL_RUN" ]]; then
+            [[ "$IMAGE_RUN" =~ ^[0-9]+$ && "$KERNEL_RUN" =~ ^[0-9]+$ && -z "$AUDIO_RUN" ]]
+            gh release download stage-images -p stage-images.txt -O - | grep -Fx "run $IMAGE_RUN"
+            gh release download stage-kernel -p stage-kernel.txt -O - | grep -Fx "run $KERNEL_RUN"
+          fi
           gh run download "$GPU_RUN" -n n69-powervr-ndk -D drivers
-          gh run download "$AUDIO_RUN" -n n69-experimental-powervr-vulkan -D audio
+          if [[ -n "$AUDIO_RUN" ]]; then
+            [[ "$AUDIO_RUN" =~ ^[0-9]+$ ]]
+            gh run download "$AUDIO_RUN" -n n69-experimental-powervr-vulkan -D audio
+          fi
           gh release download -R OrchardLinux/orchard -p install-tools.tar.gz -p platform-apple-16k.tar.gz
           python3 tuxidroid.py fetch n69 --output in
       - name: Change only the experimental copy of vendor.img
         run: |
-          bash scripts/repack-gpu-vendor.sh in drivers/vulkan.powervr_mesa.so audio/audio.primary.n69.so
+          if [[ -n "$AUDIO_RUN" ]]; then
+            bash scripts/repack-gpu-vendor.sh in drivers/vulkan.powervr_mesa.so audio/audio.primary.n69.so
+          else
+            bash scripts/repack-gpu-vendor.sh in drivers/vulkan.powervr_mesa.so
+          fi
       - name: Package separate PowerVR test installer
         run: |
           python3 tools/make-image.py n69 in out --layer platform-apple-16k.tar.gz \
-            --build 22.2-powervr-test-${GPU_RUN} --name 'LineageOS 22.2 (Android 15) - PowerVR test' \
+            --build "22.2-powervr-test-${GPU_RUN}-${IMAGE_RUN:-$GITHUB_RUN_ID}" --name 'LineageOS 22.2 (Android 15) - PowerVR test' \
             --url "https://github.com/${{ github.repository }}/releases/download/installer-n69-gpu-test"
           cat out/release.toml
       - name: Verify installer image and finish protocol

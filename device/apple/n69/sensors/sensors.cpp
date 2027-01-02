@@ -7,7 +7,7 @@
  *
  * The AOP firmware samples by itself and pushes 32-bit samples into the IIO buffer at the
  * rate written to sampling_frequency; no hrtimer trigger is involved. The axes and signs
- * follow the board's mount-matrix in the device tree (s800x-iphone.dtsi).
+ * are checked against Android's coordinate convention using physical poses.
  */
 #define LOG_TAG "sensors-n69"
 
@@ -48,8 +48,11 @@ struct Chip {
 
 // mount-matrix in arch/arm64/boot/dts/apple/s800x-iphone.dtsi:
 //   aop_accel: diag(1, 1, -1)   aop_gyro: diag(1, 1, 1)
+// Actual n69 samples: upright raw Y≈-g, Home-right raw X≈-g, screen-up raw Z≈-g.
+// Android accelerometers report proper acceleration, so all three need negation.
+// Keep the gyro transform unchanged pending a separate angular velocity test.
 constexpr Chip kChips[] = {
-    {"in_accel", 0.000149637f, {1, 1, -1}},
+    {"in_accel", 0.000149637f, {-1, -1, -1}},
     {"in_anglvel", 2.66315965e-7f, {1, 1, 1}},
 };
 constexpr int kCount = 2;

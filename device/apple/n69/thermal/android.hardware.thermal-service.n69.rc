@@ -1,0 +1,4 @@
+service vendor.thermal-n69 /vendor/bin/hw/android.hardware.thermal-service.n69
+    class hal
+    user system
+    group system

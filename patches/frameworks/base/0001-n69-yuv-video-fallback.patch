@@ -1,0 +1,139 @@
+--- a/libs/hwui/DeferredLayerUpdater.cpp
++++ b/libs/hwui/DeferredLayerUpdater.cpp
+@@ -17,6 +17,11 @@
+ 
+ #include <GLES2/gl2.h>
+ #include <GLES2/gl2ext.h>
++#include <algorithm>
++#include <SkBitmap.h>
++#include <android-base/properties.h>
++#include <sync/sync.h>
++#include "utils/Color.h"
+ 
+ // TODO: Use public SurfaceTexture APIs once available and include public NDK header file instead.
+ #include <statslog_hwui.h>
+@@ -35,6 +40,89 @@
+ 
+ namespace android {
+ namespace uirenderer {
++
++namespace {
++// A9 G5P cannot import multiplanar YUV into its GPU texture path. Decode
++// CPU-readable, unprotected SDR video to an immutable RGBA bitmap instead.
++// Normal RGB surfaces still use the unmodified hardware import path.
++bool n69VideoFallback() {
++    static const bool enabled = android::base::GetProperty("ro.product.device", "") == "n69";
++    return enabled;
++}
++
++bool isYuv420(uint32_t format) {
++    return format == AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420 ||
++           format == HAL_PIXEL_FORMAT_YV12;
++}
++
++sk_sp<SkImage> copyYuvFrame(AHardwareBuffer* buffer, const AHardwareBuffer_Desc& desc,
++                           android_dataspace dataspace) {
++    if ((desc.usage & AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT) ||
++        !desc.width || !desc.height || desc.width > 4096 || desc.height > 4096 ||
++        uint64_t(desc.width) * desc.height > 4096u * 2160u) {
++        return nullptr;
++    }
++    AHardwareBuffer_Planes planes{};
++    if (AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN,
++                                  -1, nullptr, &planes) != 0) {
++        ALOGW("n69: cannot CPU-map YUV video buffer");
++        return nullptr;
++    }
++
++    SkBitmap bitmap;
++    bool ok = planes.planeCount == 3;
++    for (uint32_t i = 0; ok && i < 3; ++i) {
++        const auto& plane = planes.planes[i];
++        const uint32_t width = i == 0 ? desc.width : (desc.width + 1) / 2;
++        ok = plane.data && plane.pixelStride &&
++             uint64_t(width - 1) * plane.pixelStride + 1 <= plane.rowStride;
++    }
++    if (ok) {
++        ok = bitmap.tryAllocPixels(SkImageInfo::Make(
++                desc.width, desc.height, kRGBA_8888_SkColorType, kOpaque_SkAlphaType,
++                uirenderer::DataSpaceToColorSpace(dataspace)));
++    }
++    if (ok) {
++        const bool full = (dataspace & HAL_DATASPACE_RANGE_MASK) == HAL_DATASPACE_RANGE_FULL;
++        const bool bt709 =
++                (dataspace & HAL_DATASPACE_STANDARD_MASK) == HAL_DATASPACE_STANDARD_BT709;
++        const bool bt2020 =
++                (dataspace & HAL_DATASPACE_STANDARD_MASK) == HAL_DATASPACE_STANDARD_BT2020;
++        // 8-bit YCbCr -> RGB, coefficients scaled by 256. Unknown standard
++        // follows the conventional BT.601 limited-range decoder default.
++        const int ym = full ? 256 : 298;
++        const int yo = full ? 0 : 16;
++        const int rv = bt2020 ? (full ? 377 : 430) : bt709 ? (full ? 403 : 459) : (full ? 359 : 409);
++        const int gu = bt2020 ? (full ? 42 : 48) : bt709 ? (full ? 48 : 55) : (full ? 88 : 100);
++        const int gv = bt2020 ? (full ? 146 : 167) : bt709 ? (full ? 120 : 136) : (full ? 183 : 208);
++        const int bu = bt2020 ? (full ? 482 : 548) : bt709 ? (full ? 475 : 541) : (full ? 454 : 516);
++        const auto* yp = static_cast<const uint8_t*>(planes.planes[0].data);
++        const auto* up = static_cast<const uint8_t*>(planes.planes[1].data);
++        const auto* vp = static_cast<const uint8_t*>(planes.planes[2].data);
++        const auto clamp = [](int value) -> uint8_t {
++            return static_cast<uint8_t>(std::clamp(value, 0, 255));
++        };
++        for (uint32_t y = 0; y < desc.height; ++y) {
++            auto* dst = static_cast<uint8_t*>(bitmap.getPixels()) + y * bitmap.rowBytes();
++            const auto* yr = yp + size_t(y) * planes.planes[0].rowStride;
++            const auto* ur = up + size_t(y / 2) * planes.planes[1].rowStride;
++            const auto* vr = vp + size_t(y / 2) * planes.planes[2].rowStride;
++            for (uint32_t x = 0; x < desc.width; ++x) {
++                const int yy = (int(yr[size_t(x) * planes.planes[0].pixelStride]) - yo) * ym;
++                const int u = int(ur[size_t(x / 2) * planes.planes[1].pixelStride]) - 128;
++                const int v = int(vr[size_t(x / 2) * planes.planes[2].pixelStride]) - 128;
++                dst[4*x + 0] = clamp((yy + rv*v + 128) >> 8);
++                dst[4*x + 1] = clamp((yy - gu*u - gv*v + 128) >> 8);
++                dst[4*x + 2] = clamp((yy + bu*u + 128) >> 8);
++                dst[4*x + 3] = 255;
++            }
++        }
++    }
++    if (AHardwareBuffer_unlock(buffer, nullptr) != 0 || !ok) return nullptr;
++    bitmap.setImmutable();
++    return SkImages::RasterFromBitmap(bitmap);
++}
++} // namespace
+ 
+ DeferredLayerUpdater::DeferredLayerUpdater(RenderState& renderState)
+         : mRenderState(renderState)
+@@ -127,7 +215,9 @@
+ }
+ 
+ status_t DeferredLayerUpdater::fenceWait(int fence, void* handle) {
+-    // Wait on the producer fence for the buffer to be ready.
++    // The n69 software YUV path maps on the CPU. A GPU-only fence wait
++    // is not enough to guarantee that the producer has finished writing.
++    const bool cpuWaitFailed = n69VideoFallback() && fence >= 0 && sync_wait(fence, 1000) != 0;
+     status_t err;
+     DeferredLayerUpdater* dlu = (DeferredLayerUpdater*)handle;
+     RenderState& renderState = dlu->mRenderState;
+@@ -137,7 +227,7 @@
+         err = renderState.getRenderThread().vulkanManager().fenceWait(
+                 fence, renderState.getRenderThread().getGrContext());
+     }
+-    return err;
++    return cpuWaitFailed ? TIMED_OUT : err;
+ }
+ 
+ void DeferredLayerUpdater::apply() {
+@@ -252,6 +342,14 @@
+                                                                android_dataspace dataspace,
+                                                                bool forceCreate,
+                                                                GrDirectContext* context) {
++    if (buffer && n69VideoFallback()) {
++        AHardwareBuffer_Desc desc{};
++        AHardwareBuffer_describe(buffer, &desc);
++        if (isYuv420(desc.format)) {
++            clear(context);
++            return copyYuvFrame(buffer, desc, dataspace);
++        }
++    }
+     if (!mTextureRelease || !mTextureRelease->getImage().get() || dataspace != mDataspace ||
+         forceCreate || mBuffer != buffer) {
+         if (buffer != mBuffer) {

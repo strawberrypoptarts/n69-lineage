@@ -72,3 +72,10 @@ service n69-debug /system/bin/sh /dev/n69-debug.sh
 
 on post-fs-data
     start n69-debug
+
+# Experimental suspend is opt-in until Android wake and charging have been tested.
+on property:persist.vendor.n69.allow_suspend=1 && property:sys.boot_completed=1
+    stop suspend_blocker
+
+on property:persist.vendor.n69.allow_suspend=0 && property:sys.boot_completed=1
+    start suspend_blocker
