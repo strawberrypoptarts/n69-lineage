@@ -1,0 +1,16 @@
+# Contributing to the N69 device port
+
+First-generation iPhone SE with the TSMC A9 (S8003). The Samsung N69u is outside this port. Keep the 16 KB arm64 ABI and the experimental PowerVR image distinct from the software graphics build.
+
+## Report a result
+
+Check the [device directory](https://gardendroid.github.io/devices/iphonese1.html), then [file a report](https://github.com/GardenDroid/gardendroid/issues/new). Include board, capacity, iOS version, host OS, image tag, steps, expected result, observed result and repeat count. For a quirk, give the trigger, symptom and recovery. Redact private information before sharing evidence.
+
+## Submit a patch
+
+1. Fork this repository and create a branch from main. Keep the change focused on one issue.
+2. Run `python3 -m unittest discover tests` from the repository root. For graphics changes, include the image tag, renderer and whether visible artifacts reproduce. For storage changes, test rejection on mismatched boards and preserve the no-resize default.
+3. List what passed on a host, in QEMU and on a phone separately. Include recovery instructions for installation changes.
+4. Open a pull request against this GardenDroid repository. Link related changes and disclose AI assistance. If feature status changed, update the [device data](https://github.com/GardenDroid/gardendroid.github.io/tree/main/data) with evidence.
+
+[New board guide](https://gardendroid.github.io/bring-up.html) · [Other ways to contribute](https://gardendroid.github.io/contribute.html)

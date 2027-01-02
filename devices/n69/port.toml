@@ -10,7 +10,7 @@ android = "15"
 
 # Where the builds are: releases of the public repository with the port's source.
 [builds]
-repo = "strawberrypoptarts/n69-lineage"
+repo = "GardenDroid/n69-lineage"
 kernel = "stage-kernel"             # Image.gz, n69.dtb, initramfs.cpio
 images = "stage-images"             # system.img.zst, vendor.img.zst
 
@@ -32,16 +32,16 @@ free_mib = 4300                     # 3 GiB of images and 1 GiB for Android's da
 options = "n69.dir=/android firmware_class.path=/vendor/firmware androidboot.hardware=n69 androidboot.selinux=permissive androidboot.usbcontroller=20c100000.usbdev log_buf_len=4M androidboot.boot_devices=none androidboot.verifiedbootstate=orange"
 
 # What was seen in Android on the device: working | partly | untested | missing | none.
-# Nobody has booted this port on a phone yet: everything not built is "untested".
+# Device reports and 22.2-20270101 photo at gardendroid.github.io/devices/iphonese1.html.
 [features]
-display = "untested"
+display = "working"
 touch = "untested"
-gpu = "missing"         # no PowerVR driver in Android yet; the display is drawn by SwiftShader (software)
-buttons = "untested"
+gpu = "partly"          # separate experimental PowerVR build
+buttons = "partly"       # volume unavailable, Home unverified
 backlight = "untested"
-wifi = "untested"
-bluetooth = "untested"
-speaker = "untested"
+wifi = "working"
+bluetooth = "missing"
+speaker = "working"
 microphone = "missing"  # not wired in the audio HAL (earpiece and CS42L71 mics)
 cellular = "missing"    # no modem loader or RIL yet
 sensors = "untested"

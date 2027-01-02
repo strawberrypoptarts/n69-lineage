@@ -1,10 +1,20 @@
 # LineageOS 22.2 for the iPhone SE (S8003)
 
+[Latest installer](https://github.com/GardenDroid/gardendroid/releases/latest) · [Hardware status](https://gardendroid.github.io/devices/iphonese1.html) · [Contribute](CONTRIBUTING.md) · [Bring-up guide](https://gardendroid.github.io/bring-up.html)
+
 Android 15 (Go) on the iPhone SE 1st generation with the TSMC A9, board **n69** (S8003; board
 file `device/apple/n69`), on top of [Orchard Linux](https://orchardlinux.org/)'s Linux 7.4
-kernel (apple-16k, 16 KB pages). **Experimental bring-up: real hardware reached Android zygote and SurfaceFlinger; the graphical UI is not confirmed yet.**
+kernel (apple-16k, 16 KB pages). **Experimental.** [A device photo](https://gardendroid.github.io/assets/img/iphonese1-photo.jpg) shows Android Settings on N69 build 22.2-20270101. Physical installation through the new CLI remains unverified.
 
-It is a port of the ideas of [n41-lineage](../n41-lineage) (LineageOS 19.1 on the iPhone 5):
+## GardenDroid installer
+
+Check `gardendroid info --device n69` and `gardendroid devices --device n69`. Follow the [CLI instructions](https://github.com/GardenDroid/gardendroid#readme) for prepared storage and DFU. Back up first. Installation replaces Android or Linux. Keep private data off the device.
+
+### Device quirks
+
+The CLI uses the [experimental PowerVR image](https://github.com/GardenDroid/n69-lineage/releases/tag/installer-n69-gpu-test). Rendering artifacts are possible. The N69u and N41 resize route are unsupported. A computer is needed after restart.
+
+It is a port of the ideas of [lineage-n41](https://github.com/GardenDroid/lineage-n41) (LineageOS 19.1 on the iPhone 5):
 a first stage in the initramfs that mounts `system.img` and `vendor.img` as loop devices from
 the Linux partition, the kernel and first stage built in their own workflow, and only
 `system.img` + `vendor.img` built by the Android workflow.
@@ -25,8 +35,7 @@ the Linux partition, the kernel and first stage built in their own workflow, and
 ## Bring-up choices
 
 - **Graphics**: SwiftShader Vulkan + ANGLE EGL, `minigbm` (AIDL allocator) and the `drmfb`
-  composer from `device/mainline/common` (`TARGET_INITIAL_BRINGUP := true`). Orchard's
-  PowerVR driver + Mesa are not used yet. The kernel names its display pipe `adbe` and
+  composer from `device/mainline/common` (`TARGET_INITIAL_BRINGUP := true`). The separate PowerVR test image uses hardware acceleration. The kernel names its display pipe `adbe` and
   supports GEM DMA dumb buffers; this fork registers the generic linear dumb backend for it.
   Actual scanout/format compatibility still needs on-device testing.
 - **Sound**: speaker only, card `iPhone Speaker` (CS35L19). Microphones/earpiece not wired.
@@ -40,7 +49,7 @@ the Linux partition, the kernel and first stage built in their own workflow, and
   selects `zygote64` and `dex2oat64`. Android 15 ART can fall back to imageless
   execution on 16 KB kernels; do not remove its 4 KB boot-image-loading guard blindly.
 
-## Test it on a phone (installer)
+## Alternative developer installation on Orchard Linux
 
 Once `stage-kernel` and `stage-images` exist, a tester needs the iPhone SE (S8003, n69) running
 an installed [Orchard Linux](https://orchardlinux.org/) (e.g. Omarchy A), connected to the
@@ -67,7 +76,7 @@ computer with Orchard's tool installed, and Python 3.11+ on the computer:
   platform layer, tests the result in a chroot under qemu-user (`tests/image-test.sh`), and
   publishes `root.blocks.zst`, `root.map.json`, `release.toml` and `index.toml` as the
   `installer-n69` prerelease. With Orchard's tool that is
-  `orchard install https://github.com/strawberrypoptarts/n69-lineage/releases/download/installer-n69/release.toml --no-split`
+  `orchard install https://github.com/GardenDroid/n69-lineage/releases/download/installer-n69/release.toml --no-split`
   (from a computer with Orchard's tool and its apple-16k platform layer; the release is just its
   root, so Orchard supplies the platform layer, install tools and board data). It installs
   Android as its own system through Orchard's USB installer — no Orchard Linux needed first —
