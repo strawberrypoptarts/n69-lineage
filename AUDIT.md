@@ -400,3 +400,10 @@ files, host thermal threshold unit test, XML parsing, git diff --check,
 installer finish/image verification tests (11 passed, 2 skipped). The
 remaining installer suite requires Python >=3.11 (host uses 3.9). The
 combined Android and kernel changes are not compiled or boot-tested.
+
+Kernel run 53224821256 compiled the built-in camera driver but failed final
+linking: vb2_core_* symbols were missing, because the ISP selected just
+VIDEOBUF2_V4L2 and the core remained modular. Patch the ISP Kconfig to
+select VIDEOBUF2_CORE as well, and require both symbols built-in in the
+checked Android configuration. The ISP supplies its own memory operations;
+no need to enable the unrelated DMA-contig/SG allocators built-in.

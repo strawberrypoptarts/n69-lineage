@@ -1,0 +1,12 @@
+Fix built-in ISP kernel linking: select the videobuf2 core alongside the V4L2 frontend.
+
+--- a/drivers/media/platform/apple/isp/Kconfig
++++ b/drivers/media/platform/apple/isp/Kconfig
+@@ -3,6 +3,7 @@
+ 	tristate "Apple A7, A8, A9, A9X, A10, A11 and A12 camera ISP"
+ 	depends on ARCH_APPLE || COMPILE_TEST
+ 	depends on IOMMU_API && DEBUG_FS && VIDEO_DEV && LEDS_CLASS && MEDIA_CONTROLLER
++	select VIDEOBUF2_CORE
+ 	select VIDEOBUF2_V4L2
+ 	select VIDEO_V4L2_SUBDEV_API
+ 	help
