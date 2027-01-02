@@ -35,16 +35,16 @@ options = "n69.dir=/android firmware_class.path=/vendor/firmware androidboot.har
 # Device reports and 22.2-20270101 photo at gardendroid.github.io/devices/iphonese1.html.
 [features]
 display = "working"
-touch = "untested"
+touch = "working"
 gpu = "partly"          # separate experimental PowerVR build
 buttons = "partly"       # volume unavailable, Home unverified
-backlight = "untested"
+backlight = "partly"    # responds on hardware, Android slider unverified
 wifi = "working"
 bluetooth = "missing"
 speaker = "working"
 microphone = "missing"  # not wired in the audio HAL (earpiece and CS42L71 mics)
 cellular = "missing"    # no modem loader or RIL yet
-sensors = "untested"
+sensors = "partly"      # partial rotation reported, other sensors untested
 camera = "missing"      # no camera HAL yet
-battery = "untested"
+battery = "working"
 sleep = "missing"       # no suspend integration yet
